@@ -1,6 +1,6 @@
 # local-llm
 
-Offload file-heavy, low-stakes text jobs from Claude Code to a model running locally. The plugin needs an OpenAI-compatible chat server on loopback; LM Studio is the tested and recommended runner, and the only one tried ([runners](docs/models.md#runners)). Any chat model it serves at a 32k context or more can work; the setup below uses the tested one, and [docs/models.md](docs/models.md) lists every model tried, what each measured, and how to try another.
+Offload file-heavy, low-stakes text jobs from Claude Code to a model running locally. The plugin needs an OpenAI-compatible chat server on loopback; LM Studio is the tested and recommended runner, and the only one tried ([runners](docs/models.md#runners)). Any chat model it serves can work, loaded at a 32k context (the recommended setting); the setup below uses the tested one, and [docs/models.md](docs/models.md) lists every model tried, what each measured, and how to try another.
 
 Unprompted single-file delegation is off by default (`delegate_tasks` is empty). In the one real-file measurement so far, on Qwen3.6-35B-A3B Splash, delegated answers were usable 4/10 vs 8/10 when Claude read the file itself, and cost 3% more; the tested model has not had that measurement yet ([docs/models.md](docs/models.md)). Claude reads the file itself unless you explicitly ask, for example, "use the local model to classify …", or opt in to task kinds such as `classify,extract` in the plugin configuration.
 
@@ -75,7 +75,7 @@ Install LM Studio (the steps below were tested with LM Studio 0.4.30), open it o
 ~/.lmstudio/bin/lms version
 ```
 
-Any chat model LM Studio serves can work, if it loads at a context of 32k tokens or more and turns its thinking off on request. [docs/models.md](docs/models.md) lists these needs, every model tried so far, and a checklist for trying one that is not listed. The commands below set up the tested model, Qwen4-35B-A3B, as a 4-bit (Q4_K_M) GGUF on LM Studio's llama.cpp engine. For another model, use its download command, engine and model key instead.
+Any chat model LM Studio serves can work if it turns its thinking off on request; load it at a 32k context, the recommended setting (smaller contexts work while the cap stays above the 30k-character floor; see Prerequisites). [docs/models.md](docs/models.md) lists these needs, every model tried so far, and a checklist for trying one that is not listed. The commands below set up the tested model, Qwen4-35B-A3B, as a 4-bit (Q4_K_M) GGUF on LM Studio's llama.cpp engine. For another model, use its download command, engine and model key instead.
 
 LM Studio installs the llama.cpp engine and selects it for GGUF models by default. Confirm it:
 
