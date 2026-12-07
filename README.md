@@ -95,7 +95,7 @@ Download the model (36.08 GB):
 ~/.lmstudio/bin/lms get "https://huggingface.co/lmstudio-community/Qwen4-35B-A3B-GGUF@Q4_K_M" -y
 ```
 
-The model key afterwards is `qwen4-35b-a3b`. `~/.lmstudio/bin/lms ls` lists it. [docs/models.md](docs/models.md) says why this build and not the 6-bit or MLX ones.
+The model key afterwards is `qwen4-35b-a3b`. `~/.lmstudio/bin/lms ls` lists it. [docs/models.md](docs/models.md) says why this build and not the 6-bit or MLX ones. On an M3-or-newer Mac, LM Studio's Splash engine is an optional, faster way to run the same model ([setup](docs/models.md#faster-engine-on-apple-silicon-splash-optional)); the commands here use llama.cpp, the default.
 
 ## 2. Load the model at 32k context and keep it loaded
 
