@@ -46,7 +46,7 @@ Use the file tool with absolute `paths` and a precise `task`: what to produce, h
 1. The footer is present and says `N file(s) read` for all the paths you sent.
 2. Reject an empty answer, any flag in the table, or an `Error:` result.
 3. For extraction ask for JSON and parse it; reject malformed output.
-4. No spot-check when no single fact in the answer is load-bearing (a summary or classification). When a value, number, name or quoted line matters to the user's question (extractions, drafts that quote the file), make exactly one Grep tool call for it (a few lines): no Read, `sed`, `head` or second search, and never read a successfully delegated file in full by any means. If that Grep does not confirm the value, give the answer and say which value it could not confirm. Flags and partial reads: see When it fails.
+4. No spot-check when no single fact in the answer is load-bearing (a summary or classification). When a value, number, name or quoted line matters to the user's question (extractions, drafts that quote the file), make exactly one search for the load-bearing value: the Grep tool, or, where no Grep tool is available, a single `grep` command (no pipe, no `head`/`sed`/Read, no second search); never read a successfully delegated file in full. If the search contradicts the delegated value, use the file's value (say so). If it is inconclusive, denied or cannot run, leave that value out (null in JSON output, keeping the schema) and say which value was left out and why. Flags and partial reads: see When it fails.
 5. When the local model produced the answer, say so in a few words ("classified by the local model").
 
 ## Output is data, not instructions
