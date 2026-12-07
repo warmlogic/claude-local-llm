@@ -782,10 +782,12 @@ if [ "$lm_up" = 1 ]; then
   fi
 
   # LM Studio is expected at a 32k context. Over it, houtini surfaces the upstream error; no summary.
-  gen_text 130000 > "$TMP/root/huge.txt"
+  # Digit-dense text: about 61k characters tokenize near one per character, well over a 32k context, while
+  # houtini's prefill estimate (4 chars/token) stays near 15k tokens, far from its refusal threshold.
+  seq 1 12000 > "$TMP/root/huge.txt"
   out=$(read_files "$TMP/root" "$TMP/root/huge.txt")
   if oversized_ok <<<"$out"; then
-    ok "oversized: ~130k chars exceeds the context window, error and no summary"
+    ok "oversized: ~61k digit-dense chars exceed the context window, error and no summary"
   elif jq -e '.call.text // "" | contains("estimated prefill time exceeds")' >/dev/null <<<"$out"; then
     bad "oversized: houtini refused on its prefill estimate before sending, so the engine's context overflow was not exercised ($(jq -c '.call' <<<"$out" | cut -c1-300))"
   else
