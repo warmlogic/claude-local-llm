@@ -1,6 +1,7 @@
 # Renders a run as markdown. Input (built by report.sh), one object of:
 #   runs (facts objects: run kind id cfg rep + trace.jq output), corpus ({id slot type task chars}),
-#   mech and verdicts ({"<id>-<cfg>": ...}), ops (operator review: {"<id>-<cfg>": {agree, note}}),
+#   mech and verdicts ({"<answer id>": ...}), ops (operator review: {"<answer id>": {agree, note}}), keyed by answer id
+#   (<id>-<cfg> for rep 1, <id>-<cfg>-<rep> past it; answer_id in lib.sh),
 #   meta (header facts), mode ("results" or "review"), paths ({id: path}, review mode only) and tasks.
 # Results mode prints only ids, types, tasks, size buckets and numbers; paths and answers never reach it.
 #
@@ -36,7 +37,7 @@ def gate($v; $complete; $why; $pass): if ($complete | not) then "FAIL (incomplet
 
 . as {runs: $runs, corpus: $corpus, mech: $mech, verdicts: $verdicts, ops: $ops, meta: $meta, mode: $mode, paths: $paths, tasks: $tasks}
 | ($meta.configs // "off on" | split(" ") | map(select(. != ""))) as $cfgs
-| ($meta.small_reps // 3) as $small_reps | ($meta.ctl_reps // 3) as $ctl_reps
+| ($meta.small_reps // 3) as $small_reps | ($meta.ctl_reps // 3) as $ctl_reps | ($meta.main_reps // 1) as $main_reps
 # corpus completeness
 | ([$corpus[] | select(.slot == "main")] | length) as $n
 | ([(if $meta.partial then "partial run (MEASURE_ONLY)" else empty end),
@@ -60,13 +61,13 @@ def gate($v; $complete; $why; $pass): if ($complete | not) then "FAIL (incomplet
     elif .cfg == "on" then (e2e as $e | if $e == null then "unknown" elif $e > 60 then "slow" else "fast" end)
     else "fast" end;
   def slowcell: if .off.slow == "slow" or .on.slow == "slow" then "SLOW" elif .off.slow == "unknown" or .on.slow == "unknown" then "unknown" else "" end;
-  # usable <aid> <rep-1 run>: null (incomplete) unless rep 1 is measured and, when it ran ok, was mechanically
+  # usable <aid> <run>: null (incomplete) unless the run is measured and, when it ran ok, was mechanically
   # checked against its graded copy (a missing copy is ok: null, so incomplete) and judged.
   # FAILED is never usable, and an operator disagreement cannot change that.
-  def usable($aid; $r1):
+  def usable($aid; $run):
     ($mech[$aid] // null) as $m | ($verdicts[$aid] // null) as $v
-    | if $r1 == null or ($r1 | valid_run | not) then null
-      elif $r1.status != "ok" then {u: false, why: "FAILED"}
+    | if $run == null or ($run | valid_run | not) then null
+      elif $run.status != "ok" then {u: false, why: "FAILED"}
       elif $m == null then null
       elif $m.ok == null then null
       else (if ($m.ok | not) then {u: false, why: ("mechanical: " + $m.reason)}
@@ -75,24 +76,33 @@ def gate($v; $complete; $why; $pass): if ($complete | not) then "FAIL (incomplet
                   disagree: ($v.usable != (($v.invented | length) == 0 and ($v.missed | length) == 0))} end)
            | if . != null and $ops[$aid] != null and ($ops[$aid].agree | not) then . + {u: (.u | not), op: true} else . end
       end;
+  # majority: a file and configuration over its judged answers (every rep of a main file, rep 1 of a small file):
+  # incomplete when any answer is, else usable when more than half of them are; one answer is its own verdict
+  def majority: if length == 1 then .[0].usable elif any(.[]; .usable == null) then null
+    else ([.[] | select(.usable.u)] | length) as $k
+      | {u: ($k * 2 > length), k: $k, n: length, op: any(.[]; .usable.op // false), disagree: any(.[]; .usable.disagree // false)} end;
   def ucell: if . == null then "incomplete" else (if .u then "yes" else "no" end) + (if .op then " (op)" else "" end)
-    + (if .disagree then " (judge bool differs)" else "" end) end;
+    + (if .disagree then " (judge bool differs)" else "" end) + (if .n then " (\(.k)/\(.n))" else "" end) end;
+  def aid($id; $c; $r): if $r == 1 then "\($id)-\($c)" else "\($id)-\($c)-\($r)" end;
 
-  [$corpus[] | . as $f | (if $f.slot == "main" then 1 else $small_reps end) as $want
+  [$corpus[] | . as $f | (if $f.slot == "main" then $main_reps else $small_reps end) as $want
+   | (if $f.slot == "main" then $want else 1 end) as $judged
    | reduce ("off", "on") as $c ($f;
        ([$runs[] | select(.kind == "job" and .id == $f.id and .cfg == $c) | . + {job: job, jobusd: jobusd, growth: growth}]) as $reps
        | ([$reps[] | select(valid_run)]) as $ok
-       | ($reps | map(select(.rep == 1)) | first) as $r1
+       | [range(1; $judged + 1) as $r | aid($f.id; $c; $r) as $a | ($reps | map(select(.rep == $r)) | first) as $run
+          | {aid: $a, run: $run, usable: usable($a; $run)}] as $answers
        | (($ok | length) == $want and ($reps | length) == $want and $C[$c].complete) as $complete
        | .[$c] = (if $complete then ($ok | median_by(.jobusd)) else {} end)
            + {complete: $complete, counted: ($ok | length), want: $want, ran: ($reps | length),
-              ok_reps: ([$reps[] | select(.status == "ok")] | length),
-              status: (if $f.slot == "main" then ($r1.status // null) else null end), r1: $r1, answer1: ($r1.answer // null),
+              ok_reps: ([$reps[] | select(.status == "ok")] | length), reps: $reps, answers: $answers,
+              status: (if $f.slot != "main" or ($reps | length) == 0 then null elif all($reps[]; .status == "ok") then "ok"
+                       else [$reps[] | .status | select(. != "ok")] | unique | join(", ") end),
               ttft_s: ([$reps[] | (.footer // (.call_footers // [] | last)) | .ttft_ms // null | if . == null then null else . / 1000 end] | median),
               local_s: ([$reps[] | [.call_footers[]?.total_s // empty] | max] | median),
               e2e_s: ([$reps[] | e2e] | median),
               slow: ([$reps[] | slow] | if index("slow") != null then "slow" elif index("unknown") != null then "unknown" else "fast" end),
-              usable: usable("\($f.id)-\($c)"; $r1)})
+              usable: ($answers | majority)})
    | . + {savings: (if .off.complete and .on.complete then ratio(.on.job; .off.job) else null end),
           savings_usd: (if .off.complete and .on.complete then ratio(.on.jobusd; .off.jobusd) else null end)}] as $F
 | ($F | map(select(.slot == "main"))) as $M
@@ -119,18 +129,19 @@ def gate($v; $complete; $why; $pass): if ($complete | not) then "FAIL (incomplet
     else "incomplete (\(.[$c].counted)/\(.[$c].want))" end;
 if $mode == "review" then
   "# Operator review sheet (private; never commit)", "",
-  "Write `review-verdicts.tsv` beside this file, one line per entry: `<id>-<cfg><TAB><answer hash><TAB>agree|disagree<TAB>note`, with the hash shown under the entry. A line for an answer that was since redone is ignored.",
+  "Write `review-verdicts.tsv` beside this file, one line per entry: `<id>-<cfg><TAB><answer hash><TAB>agree|disagree<TAB>note`, with the hash shown under the entry. A line for an answer that was since redone is ignored.\(if $main_reps > 1 then " Past rep 1 an entry's id carries its rep (`f01-on-2`), as its heading shows." else "" end)",
   "Then re-render with `bash measure/run.sh --report \($meta.run_dir)`. A disagreement flips that answer's usable, except that a FAILED job is never usable.", "",
-  ([$F[] | . as $f | ("off", "on") as $c | select($f[$c].r1 != null) | {f: $f, c: $c, r: $f[$c]}
-     | select((.r.usable.u // false) | not)] +
-   ([$M[] | select(.on.usable.u // false) | {f: ., c: "on", r: .on}] | if length == 0 then [] else [first, last] | unique_by(.f.id) end)
-   | .[] | "## \(.f.id)-\(.c) (\(if .r.usable == null then "incomplete" elif .r.usable.u then "usable" else "not usable" end))", "",
-     "- Path: `\($paths[.f.id])`", "- Task: \(.f.task); status \(.r.r1.status | status_cell)",
-     "- Answer hash: `\(.r.r1.answer_sha // "" | .[0:12])`",
+  # one entry per judged answer (each rep of a main file is its own), headed by its answer id
+  ([$F[] | . as $f | ("off", "on") as $c | $f[$c].answers[] | select(.run != null) | {f: $f, a: .}
+     | select((.a.usable.u // false) | not)] +
+   ([$M[] | . as $f | .on.answers[] | select(.usable.u // false) | {f: $f, a: .}] | if length == 0 then [] else [first, last] | unique_by(.a.aid) end)
+   | .[] | "## \(.a.aid) (\(if .a.usable == null then "incomplete" elif .a.usable.u then "usable" else "not usable" end))", "",
+     "- Path: `\($paths[.f.id])`", "- Task: \(.f.task); status \(.a.run.status | status_cell)",
+     "- Answer hash: `\(.a.run.answer_sha // "" | .[0:12])`",
      "- Usable means: \($tasks.tasks[.f.task].usable)",
-     "- Mechanical: \($mech["\(.f.id)-\(.c)"] // {} | tojson)", "",
-     "Answer:", "", "~~~~text", (.r.answer1 // "(none)"), "~~~~", "",
-     "Verdict:", "", "~~~~json", ($verdicts["\(.f.id)-\(.c)"] // "not judged" | tojson), "~~~~", "")
+     "- Mechanical: \($mech[.a.aid] // {} | tojson)", "",
+     "Answer:", "", "~~~~text", (.a.run.answer // "(none)"), "~~~~", "",
+     "Verdict:", "", "~~~~json", ($verdicts[.a.aid] // "not judged" | tojson), "~~~~", "")
 else
   "<!-- Generated by measure/run.sh; do not edit. Re-render: bash measure/run.sh --report <run-dir> -->",
   "# Measured savings and quality", "",
@@ -140,7 +151,7 @@ else
   "- Local server \($meta.endpoint // "n/a"); loaded context \(if $meta.context == null then "not recorded" else "\($meta.context.tokens // "unknown")\(if $meta.context.tokens != null then " tokens" else "" end) (\($meta.context.source)\(if $meta.context.reason and $meta.context.reason != $meta.context.source then ": " + $meta.context.reason else "" end))" end)",
   "- Every session: `claude -p --output-format stream-json --setting-sources project --no-session-persistence`, default model\(if $meta.model != "" then " pinned to " + $meta.model else "" end), a constant empty cwd outside `$HOME`, claude.ai connectors off (`ENABLE_CLAUDEAI_MCP_SERVERS=false`). Plugin on adds `--plugin-dir` (a snapshot of the repo; the ~2k, ~5k and ~10k files use a copy whose skill floor reads 1k instead of 10k).",
   "",
-  "**Metrics.** The gate is Claude cost: a job's cost is its run's `total_cost_usd` minus the median control of its configuration (`Reply with the single word OK.`, \($ctl_reps) per configuration, after one discarded warm-up), and savings = 1 − Σ job cost on / Σ job cost off over the main files, at least 50%. Beside it, not gated: T = input + cache_creation + cache_read + output (summed over the result event's `modelUsage`, minus the control's the same way) and context growth (the largest single-call input side, input + cache_read + cache_creation, minus the control's: the file tokens that entered the main context). A plugin-on job's delegation failure (no-call, call-error) stays in at its actual cost and is not usable. Any other run that is not positively measured (all four usage counters and the cost, a clean trace, the plugin tool present exactly when on, an ok status) leaves its metric incomplete, and an incomplete metric cannot pass. Fixed cost = cost(control on) − cost(control off), tokens beside; break-even = ceil(fixed cost / mean(job cost off − job cost on)). Small files take the median rep by cost. SLOW: a local call over 60 s, a timeout, or a plugin-on session over 60 s with no footer; \"unknown\" when a time is missing.",
+  "**Metrics.** The gate is Claude cost: a job's cost is its run's `total_cost_usd` minus the median control of its configuration (`Reply with the single word OK.`, \($ctl_reps) per configuration, after one discarded warm-up), and savings = 1 − Σ job cost on / Σ job cost off over the main files, at least 50%. Beside it, not gated: T = input + cache_creation + cache_read + output (summed over the result event's `modelUsage`, minus the control's the same way) and context growth (the largest single-call input side, input + cache_read + cache_creation, minus the control's: the file tokens that entered the main context). A plugin-on job's delegation failure (no-call, call-error) stays in at its actual cost and is not usable. Any other run that is not positively measured (all four usage counters and the cost, a clean trace, the plugin tool present exactly when on, an ok status) leaves its metric incomplete, and an incomplete metric cannot pass. Fixed cost = cost(control on) − cost(control off), tokens beside; break-even = ceil(fixed cost / mean(job cost off − job cost on)). Small files take the median rep by cost.\(if $main_reps > 1 then " Main files ran \($main_reps) reps per configuration: each file takes its median rep by cost for its cost and the gate, and counts usable when more than half of its reps are usable (every rep is judged; a rep that is not measured or not judged leaves the file incomplete)." else "" end) SLOW: a local call over 60 s, a timeout, or a plugin-on session over 60 s with no footer; \"unknown\" when a time is missing.",
   "",
   "## Definition of done", "",
   table(["Metric", "Baseline (plugin off)", "Delegated (plugin on)", "Target", "Result"]),
@@ -170,11 +181,11 @@ else
            (if .on.local_s != null then (.on.local_s | sec) elif .on.e2e_s != null then "\(.on.e2e_s | sec) (session)" else "n/a" end),
            (.off.e2e_s | sec), (.on.e2e_s | sec), slowcell,
            (.off.usable | ucell), (.on.usable | ucell),
-           ([(if .on.r1.also_read then "on: also attempted to read the file" else empty end),
-             (("off", "on") as $c | select(.[$c].r1.usage_match == false) | "\($c): usage differs from modelUsage"),
-             (("off", "on") as $c | .[$c].r1.denials // [] | select(length > 0) | "\($c) denied: \(unique | join(" "))"),
-             (("off", "on") as $c | .[$c].r1.plugin_denials // [] | select(length > 0) | "\($c) PLUGIN denied: \(unique | join(" "))"),
-             (("off", "on") as $c | .[$c].usable.why // empty | select(startswith("mechanical")) | "\($c) \(.)")] | join("; "))] | row),
+           ([(if any(.on.reps[]; .also_read) then "on: also attempted to read the file" else empty end),
+             (("off", "on") as $c | select(any(.[$c].reps[]; .usage_match == false)) | "\($c): usage differs from modelUsage"),
+             (("off", "on") as $c | [.[$c].reps[] | .denials // [] | .[]] | select(length > 0) | "\($c) denied: \(unique | join(" "))"),
+             (("off", "on") as $c | [.[$c].reps[] | .plugin_denials // [] | .[]] | select(length > 0) | "\($c) PLUGIN denied: \(unique | join(" "))"),
+             (("off", "on") as $c | [.[$c].answers[] | .usable.why // empty | select(startswith("mechanical"))] | unique[] | "\($c) \(.)")] | join("; "))] | row),
   "",
   "## Per-field breakdown (raw run totals)", "",
   table(["id", "config", "turns", "input", "cache_creation", "cache_read", "output", "T", "USD", "context"]),

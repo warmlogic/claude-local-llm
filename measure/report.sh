@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # report.sh <run-dir> <results-md>: renders a run's stored facts, mechanical checks and verdicts into <results-md>
 # (ids, types, tasks, size buckets and numbers only) and the private review sheet <run-dir>/review.md.
-# Operator verdicts in <run-dir>/review-verdicts.tsv (<id>-<cfg> TAB <answer hash> TAB agree|disagree TAB note, the
+# Operator verdicts in <run-dir>/review-verdicts.tsv (<answer id> TAB <answer hash> TAB agree|disagree TAB note, the
 # hash as review.md shows it) are applied; a line that does not parse or names an unknown answer stops the report with
 # its line number, and a line whose answer was since replaced (a redone run) is ignored with a warning.
 # Fails when any local-model footer names a model other than the run's pinned MEASURE_LOCAL_MODEL.
@@ -33,7 +33,7 @@ other=$(jq -r --arg m "$want" '[.[] | .call_footers[]?.model // empty | select(.
   || die "unreadable footers"
 [ -z "$other" ] || die "footers name $other, not the pinned local model $want: the run did not measure that model"
 
-# collect <suffix>: {"<id>-<cfg>": <file contents>} for judge/<id>-<cfg><suffix>
+# collect <suffix>: {"<answer id>": <file contents>} for judge/<answer id><suffix>
 collect() {
   local f out="{}"
   for f in "$RUN_DIR"/judge/*"$1"; do
@@ -48,14 +48,14 @@ collect .verdict.json > "$tmp/verdicts.json" || exit 1
 for f in "$RUN_DIR"/judge/*.verdict.json; do
   [ -s "$f" ] || continue
   a=$(basename "$f" .verdict.json)
-  if [ "$(jq -r '.answer_sha // empty' "$f")" != "$(answer_sha "$RUN_DIR/facts/$a-1.json")" ]; then
+  if [ "$(jq -r '.answer_sha // empty' "$f")" != "$(answer_sha "$(answer_facts "$RUN_DIR" "$a")")" ]; then
     echo "report: warning: the stored verdict for $a graded an earlier answer (the run was redone); dropped, so $a reads incomplete until judged again" >&2
     jq --arg a "$a" 'del(.[$a])' "$tmp/verdicts.json" > "$tmp/v.new" && mv "$tmp/v.new" "$tmp/verdicts.json" || die "dropping the stale verdict for $a"
   fi
 done
 
 # Operator verdicts: \r stripped, blank lines skipped, anything else must be
-# "<known id>-<cfg> TAB <12-hex answer hash> TAB agree|disagree [TAB note]".
+# "<answer id: <id>-<cfg>, or <id>-<cfg>-<rep> past rep 1> TAB <12-hex answer hash> TAB agree|disagree [TAB note]".
 : > "$tmp/ops.jsonl"
 if [ -f "$RUN_DIR/review-verdicts.tsv" ]; then
   n=0
@@ -63,10 +63,11 @@ if [ -f "$RUN_DIR/review-verdicts.tsv" ]; then
     n=$((n+1)); line=${line%$'\r'}
     [ -n "${line//[[:space:]]/}" ] || continue
     IFS=$'\t' read -r aid hash verdict note <<<"$line"
-    case "$verdict" in agree|disagree) ;; *) die "review-verdicts.tsv line $n: expected <id>-<cfg> TAB <answer hash> TAB agree|disagree TAB note" ;; esac
+    case "$verdict" in agree|disagree) ;; *) die "review-verdicts.tsv line $n: expected <answer id> TAB <answer hash> TAB agree|disagree TAB note" ;; esac
     [[ "$hash" =~ ^[0-9a-f]{12}$ ]] || die "review-verdicts.tsv line $n: the answer hash must be the 12 hex characters review.md shows"
-    [ -s "$RUN_DIR/facts/$aid-1.json" ] && [[ "$aid" =~ ^f[0-9]+-(off|on)$ ]] || die "review-verdicts.tsv line $n: $aid is not an answer in this run"
-    if [ "$(answer_sha "$RUN_DIR/facts/$aid-1.json" | cut -c1-12)" != "$hash" ]; then
+    [[ "$aid" =~ ^f[0-9]+-(off|on)(-([2-9]|[1-9][0-9]+))?$ ]] && [ -s "$(answer_facts "$RUN_DIR" "$aid")" ] \
+      || die "review-verdicts.tsv line $n: $aid is not an answer in this run"
+    if [ "$(answer_sha "$(answer_facts "$RUN_DIR" "$aid")" | cut -c1-12)" != "$hash" ]; then
       echo "report: warning: review-verdicts.tsv line $n: $aid was redone since that review (its answer changed); line ignored" >&2
       continue
     fi
