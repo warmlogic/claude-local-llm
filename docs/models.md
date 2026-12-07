@@ -49,16 +49,22 @@ Splash is a second inference engine inside LM Studio, beside the llama.cpp engin
    ~/.lmstudio/bin/lms get "https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2" -y
    ```
 
-2. **Quit LM Studio from its menu-bar icon** ("Quit LM Studio"). Cmd-Q and the app's own Quit only hide the window and leave LM Studio's daemon running. Check that `pgrep -f "MacOS/LM Studio"` prints nothing.
-3. **Make three edits.**
-   - In `~/.lmstudio/settings.json`, turn on the experiment: `"developer": {"experimentFlags": ["splashV2Engine"]}` (keep any other keys in `developer`).
-   - In `~/.lmstudio/.internal/model-data.json` (`{"json": [[key, data], ...], "meta": ...}`), find the entry whose key is `lmstudio-community/Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-Q4_K_M.gguf` and add this to its data object. It applies to this model only.
+2. **Install the Splash runtime** if `~/.lmstudio/bin/lms runtime ls` shows no `splash-mac-arm64-apple-metal-advsimd@1.7.7` row (a clean LM Studio has none). Leave the selected engines as they are; the override below applies it to one model.
+
+   ```bash
+   ~/.lmstudio/bin/lms runtime get splash@1.7.7 -y
+   ```
+
+3. **Quit LM Studio from its menu-bar icon** ("Quit LM Studio"). Cmd-Q and the app's own Quit only hide the window and leave LM Studio's daemon running. Check that `pgrep -f "MacOS/LM Studio"` prints nothing.
+4. **Make three edits** (they merge into your existing files, they do not replace them).
+   - In `~/.lmstudio/settings.json`, turn on the experiment: `"developer": {"experimentFlags": ["splashV2Engine"]}` (add `"splashV2Engine"` to the list if it is not there, and keep every other key and flag).
+   - In `~/.lmstudio/.internal/model-data.json` (`{"json": [[key, data], ...], "meta": ...}`), find the entry whose key is `lmstudio-community/Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-Q4_K_M.gguf` and add this to its data object. It applies to this one GGUF file only.
 
      ```json
      "engineOverride": {"name": "splash-mac-arm64-apple-metal-advsimd", "version": "1.7.7"}
      ```
 
-   - Create `~/.lmstudio/.internal/user-concrete-model-default-config/lmstudio-community/Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-Q4_K_M.gguf.json` (make the folders) with the drafter and the context. Without it the load fails with `dflash speculative decoding requires a draft model.`, and `lms load` has no DFlash flag.
+   - Create `~/.lmstudio/.internal/user-concrete-model-default-config/lmstudio-community/Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-Q4_K_M.gguf.json` (make the folders) with the drafter and the context; if the file already exists, add whichever of these keys are missing and leave the rest. Without it the load fails with `dflash speculative decoding requires a draft model.`, and `lms load` has no DFlash flag.
 
      ```json
      {
@@ -80,23 +86,23 @@ Splash is a second inference engine inside LM Studio, beside the llama.cpp engin
      }
      ```
 
-4. **Load as usual.** The API server does not start with the app, so start it first:
+5. **Load as usual.** The API server does not start with the app, so start it first. If you downloaded more than one Qwen4 build, `--yes` loads the first match, which may not be the `lmstudio-community` Q4_K_M file the override names; see README section 2 for choosing the build.
 
    ```bash
    open -a "LM Studio"
-   ~/.lmstudio/bin/lms server start
+   ~/.lmstudio/bin/lms server start   # if it fails right after opening the app, wait a few seconds and run it again
    ~/.lmstudio/bin/lms load qwen4-35b-a3b --context-length 32768 --yes
    ```
 
-5. **Check which engine runs.** `lms ps`, `/api/v0/models` and `/v1/models` look the same on both engines, so read the process list:
+6. **Check which engine runs.** `lms ps`, `/api/v0/models` and `/v1/models` look the same on both engines, so read the process list:
 
    ```bash
-   pgrep -fl "splash_engine|llama-server" | cut -c1-160
+   pgrep -fl "splash_engine|llama-server"
    ```
 
    Splash shows `splash_engine --target <gguf> --draft .../Qwen4-35B-A3B-Dflash2`; llama.cpp shows `llama-server --model <gguf>`.
 
-**Switch back to llama.cpp.** Quit LM Studio from its menu-bar icon, then undo the three edits: delete the `engineOverride` key from the Qwen4 entry in `model-data.json` (edit the file; do not restore an old copy over it, because LM Studio rewrites timestamps in it), delete the per-model `.gguf.json` file, and take `splashV2Engine` out of `developer.experimentFlags`. Reopen LM Studio, run `lms server start` and the `lms load` command from the README, and confirm `pgrep -fl llama-server` shows `llama-server`. Deleting `~/.lmstudio/models/RadixArk/Qwen4-35B-A3B-Dflash2/` reclaims the 790 MB. Other GGUF models keep running on llama.cpp throughout. Whether the experiment flag is needed on top of the override is untested: both were set.
+**Switch back to llama.cpp.** Quit LM Studio from its menu-bar icon, then undo the three edits: delete the `engineOverride` key from the Qwen4 entry in `model-data.json` (edit the file; do not restore an old copy over it, because LM Studio rewrites timestamps in it), delete the per-model `.gguf.json` file if you created it (otherwise remove only the three keys you added), and take `splashV2Engine` out of `developer.experimentFlags`, leaving other flags. Reopen LM Studio, run `lms server start` and the `lms load` command from the README, and confirm `pgrep -fl llama-server` shows `llama-server`. Deleting `~/.lmstudio/models/RadixArk/Qwen4-35B-A3B-Dflash2/` reclaims the 790 MB. Other GGUF models keep running on llama.cpp throughout. Whether the experiment flag is needed on top of the override is untested: both were set.
 
 **Caveats.**
 
