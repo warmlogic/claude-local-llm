@@ -81,7 +81,7 @@ The model runs on LM Studio's llama.cpp engine, which LM Studio installs and sel
 ~/.lmstudio/bin/lms runtime ls
 ```
 
-You want a `llama.cpp-...` row with a check mark under `SELECTED`. If none has one, select the newest installed version, copying the name from `runtime ls` (the one below is only the name at the time of writing):
+You want a `llama.cpp-...` row with a check mark under `SELECTED`. If no llama.cpp row appears, run `~/.lmstudio/bin/lms runtime get llama.cpp`, then `~/.lmstudio/bin/lms runtime ls` again. If none has a check mark, select the newest installed version, copying the name from `runtime ls` (the one below is only the name at the time of writing):
 
 ```bash
 ~/.lmstudio/bin/lms runtime select llama.cpp-mac-arm64-apple-metal-advsimd --latest
@@ -101,7 +101,7 @@ The model key afterwards is `qwen4-35b-a3b`. `~/.lmstudio/bin/lms ls` lists it. 
 ~/.lmstudio/bin/lms load qwen4-35b-a3b --context-length 32768 --yes
 ```
 
-Do not pass `--ttl`: without it, LM Studio never unloads the model for being idle. Confirm the load:
+If you have more than one Qwen4 build downloaded, drop `--yes` and pick the `lmstudio-community` Q4_K_M GGUF when `lms load` asks; with `--yes` it loads the first match. Do not pass `--ttl`: without it, LM Studio never unloads the model for being idle. Confirm the load:
 
 ```bash
 ~/.lmstudio/bin/lms ps
