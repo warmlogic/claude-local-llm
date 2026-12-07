@@ -576,15 +576,16 @@ fresh=$(ls -d "$MH"/runs/*/ | tail -n 1)   # the newest run dir: this one
 check "run.sh: a fresh run records the loaded context and the endpoint in meta.json" 'loaded,32768,'"$ep32" \
   "$(jq -r '[.context.source, .context.tokens, .endpoint] | join(",")' "${fresh}meta.json" 2>/dev/null)"
 check "run.sh: a session gets the run's endpoint and pinned model as LOCAL_LLM_ENDPOINT_URL and LOCAL_LLM_MODEL" "$ep32 fake-context" "$(head -n 1 "$ENV_LOG")"
-: > "$FAKE_LOG"; MEASURE_MAIN_REPS=0 runsh; rc=$?; bad0=$(grep -c 'MEASURE_MAIN_REPS must be a positive integer' "$TMP/run.out")
+: > "$FAKE_LOG"; MEASURE_MAIN_REPS=0 runsh; rc=$?; bad0=$(grep -c 'MEASURE_MAIN_REPS must be an odd positive integer' "$TMP/run.out")
 MEASURE_MAIN_REPS=two runsh; rc2=$?
-check "run.sh: a MEASURE_MAIN_REPS that is not a positive integer is refused before any session" '1,1,1,1,0' \
-  "$([ $rc -ne 0 ] && echo 1 || echo 0),$bad0,$([ $rc2 -ne 0 ] && echo 1 || echo 0),$(grep -c 'MEASURE_MAIN_REPS must be a positive integer' "$TMP/run.out"),$(wc -l < "$FAKE_LOG" | tr -d ' ')"
+MEASURE_MAIN_REPS=2 runsh; rc3=$?
+check "run.sh: a MEASURE_MAIN_REPS that is not an odd positive integer (0, two, 2) is refused before any session" '1,1,1,1,1,1,0' \
+  "$([ $rc -ne 0 ] && echo 1 || echo 0),$bad0,$([ $rc2 -ne 0 ] && echo 1 || echo 0),$(grep -c 'MEASURE_MAIN_REPS must be an odd positive integer' "$TMP/run.out"),$([ $rc3 -ne 0 ] && echo 1 || echo 0),$(grep -c "got '2'" "$TMP/run.out"),$(wc -l < "$FAKE_LOG" | tr -d ' ')"
 # reps with MEASURE_ONLY: each rep runs every named main file in both configurations before the next rep starts
 mkdir -p "$TMP/mh2"; cp "$MH/corpus.tsv" "$MH/corpus.cutoff" "$TMP/mh2/"; selector_rule > "$TMP/mh2/corpus.rule"
-MH="$TMP/mh2" FAKE_CLAUDE="$TMP/env-claude" MEASURE_ENDPOINT="$ep32" MEASURE_LOCAL_MODEL=fake-context MEASURE_MAIN_REPS=2 MEASURE_ONLY="f01 f02" runsh "off on"
-check "run.sh: MEASURE_MAIN_REPS=2 with MEASURE_ONLY alternates configurations within each rep, and meta.json records it" \
-  'f01-off-1 f01-on-1 f02-off-1 f02-on-1 f01-off-2 f01-on-2 f02-off-2 f02-on-2,2' \
+MH="$TMP/mh2" FAKE_CLAUDE="$TMP/env-claude" MEASURE_ENDPOINT="$ep32" MEASURE_LOCAL_MODEL=fake-context MEASURE_MAIN_REPS=3 MEASURE_ONLY="f01 f02" runsh "off on"
+check "run.sh: MEASURE_MAIN_REPS=3 with MEASURE_ONLY alternates configurations within each rep, and meta.json records it" \
+  'f01-off-1 f01-on-1 f02-off-1 f02-on-1 f01-off-2 f01-on-2 f02-off-2 f02-on-2 f01-off-3 f01-on-3 f02-off-3 f02-on-3,3' \
   "$(grep -oE '^  f0[12]-(off|on)-[0-9]+:' "$TMP/run.out" | tr -d ' :' | tr '\n' ' ' | sed 's/ $//'),$(jq -r .main_reps "$(ls -d "$TMP"/mh2/runs/*/ | tail -n 1)meta.json" 2>/dev/null)"
 echo stale > "$MH/corpus.rule"
 
