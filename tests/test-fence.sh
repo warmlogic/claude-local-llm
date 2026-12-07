@@ -247,14 +247,19 @@ mkdir -p "$TMP/stubbin"
 printf '#!/bin/sh\nenv > "%s"\nexit 0\n' "$TMP/stub-env" > "$TMP/stubbin/npx"; chmod +x "$TMP/stubbin/npx"
 ambient=(); for n in $unset_names; do ambient+=("$n=ambient-$n"); done
 stub_err=$(env "${ambient[@]}" LOCAL_LLM_ENDPOINT_URL=http://127.0.0.1:1234 LOCAL_LLM_MODEL= PATH="$TMP/stubbin:$PATH" LOCAL_LLM_ALLOWED_DIRS="$A" "$LAUNCHER" 2>&1 >/dev/null); stub_rc=$?
-leaked=""; for n in $unset_names; do grep -q "^$n=" "$TMP/stub-env" 2>/dev/null && leaked="$leaked $n"; done
+leaked=""  # an ambient value got through, or a scrubbed name is set that the launcher does not export
+for n in $unset_names; do
+  if grep -qxF "$n=ambient-$n" "$TMP/stub-env" 2>/dev/null; then leaked="$leaked $n"
+  elif grep -q "^$n=" "$TMP/stub-env" 2>/dev/null && [[ " $exported_names " != *" $n "* ]]; then leaked="$leaked $n"; fi
+done
 want_roots=$(cd -P "$A" && pwd -P)
 if [ -s "$TMP/stub-env" ] && [ "$(wc -w <<<"$unset_names")" -ge 15 ] && [ -z "$leaked" ] \
    && grep -qxF "HOUTINI_LM_FILE_ROOTS=$want_roots" "$TMP/stub-env" \
    && grep -qxF "HOUTINI_LM_ENDPOINT_URL=http://127.0.0.1:1234" "$TMP/stub-env" \
    && grep -qxF "HOUTINI_LM_API_KEY=not-needed" "$TMP/stub-env" \
-   && grep -qxF "HOUTINI_LM_MAX_FILE_MB=1" "$TMP/stub-env"; then
-  ok "houtini's environment: ${#ambient[@]} ambient variables dropped, launcher values set"
+   && grep -qxF "HOUTINI_LM_MAX_FILE_MB=1" "$TMP/stub-env" \
+   && grep -qxF "HOUTINI_LM_THINKING=off" "$TMP/stub-env"; then
+  ok "houtini's environment: ${#ambient[@]} ambient variables dropped, launcher values set (thinking off)"
 else bad "houtini's environment (rc=$stub_rc, leaked:$leaked; unset list: $(wc -w <<<"$unset_names") names; stderr: $stub_err)"; fi
 
 # A trailing slash on endpoint_url is accepted but removed: houtini 3.3.4 appends /v1/... without stripping it.
@@ -748,6 +753,33 @@ out=$(run_launcher "$TMP/root" code_task_files '{"paths":[],"task":"x"}')
 if jq -e '.call.isError and (.call.text | contains("Error: paths must be a non-empty array"))' >/dev/null <<<"$out"; then ok "empty paths: the tool error says 'paths must be a non-empty array'"
 else bad "empty paths: expected 'paths must be a non-empty array' ($(jq -c '.call' <<<"$out" | cut -c1-300))"; fi
 
+# The oversized case passes only on the engine's own context overflow: an error code from the Too big row of
+# the skill's names table, read from the skill itself. The row's codes are its single-token values
+# (context_length_exceeded, exceed_context_size_error); its multi-word values (over the 1 MB limit, estimated
+# prefill time exceeds) are houtini refusing before it sends anything, which never exercises the engine's overflow.
+overflow_codes_from_row() { # <table row> -> JSON array of the row's single-token values
+  printf '%s\n' "$1" | grep -o '`[^`]*`' | tr -d '`' | jq -R . | jq -sc '[.[] | select(test("\\s") | not)]'
+}
+TOO_BIG_ROW=$(grep -E '^\| Too big \|' "$REPO/skills/delegate-local/SKILL.md")
+SYNTH_ROW='| Too big | `context_length_exceeded`, `Context-Length.Exceeded`, `over the 1 MB limit`, `estimated prefill time exceeds` |'
+SYNTH_CODES=$(overflow_codes_from_row "$SYNTH_ROW")
+if [ "$SYNTH_CODES" = '["context_length_exceeded","Context-Length.Exceeded"]' ]; then ok "overflow codes: a hyphenated or uppercase code is kept, houtini's phrases are not"
+else bad "overflow codes: expected the two identifiers from a synthetic row, got ${SYNTH_CODES:-nothing}"; fi
+OVERFLOW_CODES=$(overflow_codes_from_row "$TOO_BIG_ROW")
+if jq -e 'length > 0' >/dev/null 2>&1 <<<"${OVERFLOW_CODES:-null}"; then ok "skill's Too big row read; engine overflow codes: $OVERFLOW_CODES"
+else bad "the Too big row of skills/delegate-local/SKILL.md is missing or lists no error codes"; OVERFLOW_CODES='[]'; fi
+oversized_ok() { jq -e --argjson tb "$OVERFLOW_CODES" '.call.isError and (.call.text as $t | any($tb[]; . as $v | $t | contains($v))) and (.call.text | test("Model:") | not)' >/dev/null; }
+LLAMA_OVF='Error: Upstream model error mid-stream: Engine protocol predict request returned 400: {"error":{"code":400,"message":"request (127091 tokens) exceeds the available context size (32768 tokens), try increasing it","type":"exceed_context_size_error","n_prompt_tokens":127091,"n_ctx":32768}}'
+if jq -n --arg t "$LLAMA_OVF" '{call: {isError: true, text: $t}}' | oversized_ok; then ok "oversized matcher: accepts llama.cpp's overflow text"
+else bad "oversized matcher: rejects llama.cpp's overflow text"; fi
+if jq -n '{call: {isError: true, text: "Error: Upstream model error mid-stream: maximum context length exceeded"}}' | oversized_ok; then
+  bad "oversized matcher: accepts an overflow message the skill's Too big row does not name"
+else ok "oversized matcher: rejects an overflow message the skill's Too big row does not name"; fi
+PREFILL_REFUSAL='Error: estimated prefill time exceeds the ~60s MCP client timeout.'
+if jq -n --arg t "$PREFILL_REFUSAL" '{call: {isError: true, text: $t}}' | oversized_ok; then
+  bad "oversized matcher: accepts houtini's prefill refusal, which never reaches the engine"
+else ok "oversized matcher: rejects houtini's prefill refusal, which never reaches the engine"; fi
+
 if [ "$lm_up" = 1 ]; then
   out=$(read_files "$TMP/root" "$TMP/root/twenty-k.txt")
   if jq -e '(.call != null and .call.isError == false) and (.call.text | test("1 file\\(s\\) read")) and (.call.text | test("Model:"))' >/dev/null <<<"$out"; then
@@ -757,12 +789,16 @@ if [ "$lm_up" = 1 ]; then
   fi
 
   # LM Studio is expected at a 32k context. Over it, houtini surfaces the upstream error; no summary.
-  gen_text 130000 > "$TMP/root/huge.txt"
+  # Digit-dense text: about 61k characters tokenize near one per character, well over a 32k context, while
+  # houtini's prefill estimate (4 chars/token) stays near 15k tokens, far from its refusal threshold.
+  seq 1 12000 > "$TMP/root/huge.txt"
   out=$(read_files "$TMP/root" "$TMP/root/huge.txt")
-  if jq -e '.call.isError and (.call.text | test("context_length_exceeded|context length"; "i")) and (.call.text | test("Model:") | not)' >/dev/null <<<"$out"; then
-    ok "oversized: ~130k chars exceeds the context window, error and no summary"
+  if oversized_ok <<<"$out"; then
+    ok "oversized: ~61k digit-dense chars exceed the context window, error and no summary"
+  elif jq -e '.call.text // "" | contains("estimated prefill time exceeds")' >/dev/null <<<"$out"; then
+    bad "oversized: houtini refused on its prefill estimate before sending, so the engine's context overflow was not exercised. Its cached timings in ~/.houtini-lm judge prefill too slow; the digit-dense fixture normally keeps the estimate low. Remove ~/.houtini-lm/model-cache.db (houtini rebuilds it) and rerun ($(jq -c '.call' <<<"$out" | cut -c1-300))"
   else
-    bad "oversized: expected a context-window error; the suite assumes the model is loaded at 32k context, so a context above ~45k tokens fails here by design ($(jq -c '.call' <<<"$out" | cut -c1-300))"
+    bad "oversized: expected an engine context-window error; check that the model is loaded at 32768 tokens ($(jq -c '.call' <<<"$out" | cut -c1-300))"
   fi
 else
   skp "happy path: LM Studio not reachable at $ENDPOINT"

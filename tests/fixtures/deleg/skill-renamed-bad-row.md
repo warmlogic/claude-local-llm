@@ -19,10 +19,10 @@ Swapping the server edits this table and the `allowed-tools` line above, nothing
 | Quality flags | `Quality:` line with `TRUNCATED`, `hit-max-tokens`, `PREFILL-STALL`, `reasoning-only`, `think-strip-empty`, `CONTENT-FILTERED` |
 | Bad call | `Error: paths must be a non-empty array` or `Error: all paths must be absolute` (your arguments were wrong) |
 | Path not allowed | `outside the allowed roots`; also `READ FAILED` |
-| Too big | `context_length_exceeded`, `over the 1 MB limit`, `estimated prefill time exceeds` |
+| Too big | `context_length_exceeded`, `exceed_context_size_error`, `over the 1 MB limit`, `estimated prefill time exceeds` |
 | Server or model down | tool missing from your tool list; `Error: fetch failed` (nothing listening); `endpoint error` with `No models loaded` |
 | Transient | a timeout |
-| Other failure | only after the rows above: any other `Error:` result, an `endpoint error` without `No models loaded`, or `UPSTREAM ERROR` without `context_length_exceeded` |
+| Other failure | only after the rows above: any other `Error:` result, an `endpoint error` without `No models loaded`, or `UPSTREAM ERROR` without a Too big value |
 
 ## When to delegate
 

@@ -32,15 +32,29 @@ const CODE_HINTS = {
   no_models_loaded: 'No models loaded in LM Studio; load one, then retry',
 };
 
+// Engines name the same condition differently. llama.cpp reports a context overflow with a numeric
+// code and its name in type ({"code":400,"type":"exceed_context_size_error"}); it maps to the
+// OpenAI-style code, so one diagnostic and one hint cover both.
+const CODE_ALIASES = { exceed_context_size_error: 'context_length_exceeded' };
+// OpenAI-style errors put a category in one field and the specific condition in the other
+// ({"type":"invalid_request_error","code":"context_length_exceeded"}), and engines differ in which
+// field holds which. A specific allowlisted code in either field wins over a category, so a category
+// never hides the condition that carries the remedy.
+const CATEGORY_CODES = new Set(['invalid_request_error', 'server_error']);
 const structuredCode = (err) => {
-  for (const c of [err?.code, err?.type]) if (typeof c === 'string' && ERROR_CODES.has(c)) return c;
-  return null;
+  const names = [err?.code, err?.type]
+    .filter((c) => typeof c === 'string')
+    .map((c) => (Object.hasOwn(CODE_ALIASES, c) ? CODE_ALIASES[c] : c))
+    .filter((name) => ERROR_CODES.has(name));
+  return names.find((name) => !CATEGORY_CODES.has(name)) ?? names[0] ?? null;
 };
-// LM Studio (0.4, Splash engine) wraps an engine error as a string with this exact prefix and the
-// engine's JSON after it, e.g. a context overflow:
-//   {"error":"Engine protocol predict request returned 400: {\"error\":{\"message\":\"prompt exceeds
-//   the context window\",\"type\":\"invalid_request_error\",\"code\":\"context_length_exceeded\"}}"}
-// and reports nothing loaded as a string starting "No models loaded.".
+// LM Studio wraps an engine error as a string with this exact prefix and the engine's JSON after it,
+// e.g. a context overflow from its llama.cpp engine:
+//   {"error":"Engine protocol predict request returned 400: {\"error\":{\"code\":400,\"message\":
+//   \"request (48804 tokens) exceeds the available context size (32768 tokens), try increasing it\",
+//   \"type\":\"exceed_context_size_error\",\"n_prompt_tokens\":48804,\"n_ctx\":32768}}"}
+// (other engines put "code":"context_length_exceeded" there), and reports nothing loaded as a string
+// starting "No models loaded.".
 const LMSTUDIO_ENGINE_ERROR = /^Engine protocol predict request returned \d{3}: (\{[^]*\})$/;
 
 // The allowlisted code an error body carries, if any, from structured fields only: the top-level

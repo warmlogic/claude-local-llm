@@ -50,5 +50,6 @@ export HOUTINI_LM_ENDPOINT_URL=${endpoint%/}  # houtini appends /v1/... without 
 [ -z "${LOCAL_LLM_MODEL:-}" ] || export HOUTINI_LM_MODEL=$LOCAL_LLM_MODEL
 export HOUTINI_LM_API_KEY=not-needed
 export HOUTINI_LM_MAX_FILE_MB=1
+export HOUTINI_LM_THINKING=off  # Claude reasons; the local model executes. houtini's detection misses new models.
 export npm_config_prefer_offline=true
 exec npx -y @houtini/lm@3.3.4

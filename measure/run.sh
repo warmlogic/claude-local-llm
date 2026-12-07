@@ -11,7 +11,7 @@
 # corpus.tsv (the frozen manifest, with paths), runs/<stamp>/ (traces, answers, the graded file copies, judge prompts,
 # review.md). Sessions run in an empty temp dir outside $HOME (see work_dir in lib.sh).
 # Env: MEASURE_HOME; MEASURE_MODEL (empty = Claude Code's default model, unpinned); MEASURE_LOCAL_MODEL
-# (qwen3.6-35b-a3b-splash: LM Studio must list it, and the plugin snapshots pin it); MEASURE_ENDPOINT (LM Studio's
+# (qwen4-35b-a3b: LM Studio must list it, and the plugin snapshots pin it); MEASURE_ENDPOINT (LM Studio's
 # root, default http://127.0.0.1:1234; recorded in meta.json and pinned into the snapshots and the session hook environment); MEASURE_RESELECT=1 (pick the
 # corpus again); MEASURE_ALLOW_SHORT=1 (run a manifest short of 10 main files or a small slot: an incomplete private
 # report whose gates cannot pass); MEASURE_CONFIGS ("off on"); MEASURE_ONLY (space-separated ids, e.g. "f01": a
@@ -48,7 +48,7 @@ if [ "$MODE" = resume ]; then   # a resumed run keeps the settings it started wi
     || echo "measure: MEASURE_ENDPOINT differs from the recorded endpoint; using the recorded endpoint $ENDPOINT" >&2
 else
   CONFIGS="${MEASURE_CONFIGS:-off on}"; ONLY="${MEASURE_ONLY:-}"; MODEL="${MEASURE_MODEL:-}"
-  LOCAL_MODEL="${MEASURE_LOCAL_MODEL:-qwen3.6-35b-a3b-splash}"
+  LOCAL_MODEL="${MEASURE_LOCAL_MODEL:-qwen4-35b-a3b}"
   ENDPOINT="${MEASURE_ENDPOINT:-http://127.0.0.1:1234}"   # the LM Studio server; the self-test points it at a fake
 fi
 

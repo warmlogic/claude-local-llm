@@ -14,7 +14,9 @@
 //             odd; "[stall]" -> never answers; "[fail]" -> HTTP 500 whose error message echoes the prompt;
 //             "[echo400]" -> HTTP 400 likewise; "[html]" -> a non-JSON 200; "[badfinish]" -> non-JSON content
 //             and a finish_reason that echo the prompt; "[ctx]" -> LM Studio's real context-overflow 400
-//             (captured from LM Studio 0.4's Splash engine); "[nomodel]" -> a 404 with code model_not_found;
+//             as its Splash engine sent it (code context_length_exceeded); "[ctx-llama]" -> the same overflow
+//             as its llama.cpp engine sends it (numeric code, type exceed_context_size_error); "[nomodel]" ->
+//             a 404 with code model_not_found;
 //             "[fail-seed0]" -> an immediate 500 for the claim's first seed only; "[oddcode]" -> a 400 with an
 //             unlisted error code; "[cutbody]" -> a 200 whose body is cut off mid-stream; "[badheaders]" ->
 //             raw, malformed HTTP headers that echo the prompt (an HTTP parser error carries those bytes);
@@ -46,6 +48,7 @@
 //   batch-all-dropped  as batch, but returns only the row with a fabricated quote.
 //   batch-flaky        as batch, but every other request (the 1st, 3rd, ...) fails with HTTP 500.
 //   batch-then-fail    as batch, but only the first request is answered; every later one fails with HTTP 500.
+//   batch-ctx          as batch, but every chat completion fails with LM Studio's llama.cpp context-overflow 400.
 //   batch-stall        logs the request and never answers.
 //   batch-stall-model  as batch-stall, and /api/v0/models shows one loaded chat model, acme/qwen3-7b@q4_k_m.
 //   proxy     an HTTP proxy that must never be used: logs each request (absolute URL) and answers 502.
@@ -62,6 +65,14 @@ const seen = new Set();
 let inflight = 0;
 const DELAY_MS = 20; // keeps requests in flight long enough to overlap
 const LMSTUDIO_CTX_ERROR = "{\"error\":\"Engine protocol predict request returned 400: {\\\"error\\\":{\\\"message\\\":\\\"prompt exceeds the context window\\\",\\\"type\\\":\\\"invalid_request_error\\\",\\\"code\\\":\\\"context_length_exceeded\\\"}}\"}";
+// Captured from LM Studio's llama.cpp engine (POST /v1/chat/completions with a prompt over the loaded
+// 32768-token context).
+const LLAMA_CTX_ERROR = "{\"error\":\"Engine protocol predict request returned 400: {\\\"error\\\":{\\\"code\\\":400,\\\"message\\\":\\\"request (235580 tokens) exceeds the available context size (32768 tokens), try increasing it\\\",\\\"type\\\":\\\"exceed_context_size_error\\\",\\\"n_prompt_tokens\\\":235580,\\\"n_ctx\\\":32768}}\"}";
+const rawJson = (res, status, text) => {
+  res.statusCode = status;
+  res.setHeader('content-type', 'application/json; charset=utf-8');
+  res.end(text);
+};
 const claimOf = (body) => (body.messages?.at(-1)?.content.match(/^CLAIM: (.*)$/m) || [])[1] ?? '';
 const verifyLabel = (body) => {
   const claim = claimOf(body);
@@ -112,11 +123,8 @@ const verify = (req, res) => {
     setTimeout(() => {
       if (claim.includes('[fail]')) return json(res, 500, { error: { message: `upstream echo: ${prompt}`, code: 'server_error' } });
       if (claim.includes('[echo400]')) return json(res, 400, { error: `bad request: ${prompt}` });
-      if (claim.includes('[ctx]')) {
-        res.statusCode = 400;
-        res.setHeader('content-type', 'application/json; charset=utf-8');
-        return res.end(LMSTUDIO_CTX_ERROR);
-      }
+      if (claim.includes('[ctx]')) return rawJson(res, 400, LMSTUDIO_CTX_ERROR);
+      if (claim.includes('[ctx-llama]')) return rawJson(res, 400, LLAMA_CTX_ERROR);
       if (claim.includes('[badheaders]')) {
         const echo = prompt.replace(/[\r\n]+/g, ' ');
         res.socket.write(`HTTP/1.1 200 OK\r\nX-Echo: ${echo}\r\nBad\u0001Header ${echo}\r\n\r\n`);
@@ -160,6 +168,7 @@ const batch = (req, res) => {
       usage: { prompt_tokens: 10, completion_tokens: 5 },
     });
     if (mode === 'batch-stall' || mode === 'batch-stall-model') return; // never answer
+    if (mode === 'batch-ctx') return rawJson(res, 400, LLAMA_CTX_ERROR);
     if (mode === 'batch-then-fail' && ++requests > 1) return json(res, 500, { error: { code: 'server_error' } });
     if (mode === 'batch-flaky' && ++requests % 2 === 1) return json(res, 500, { error: { code: 'server_error' } });
     if (mode === 'batch-bad' || (mode === 'batch-bad-once' && first)) return reply('not json');
