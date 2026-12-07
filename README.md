@@ -16,9 +16,9 @@ The rules behind this list, with every measurement, are in [docs/best-practices.
 
 Don't use it for:
 
-- **Open-ended summaries or drafts:** summaries were poor delegation jobs and drafts have no measured quality result. Prefer checkable tasks ([docs/models.md](docs/models.md) has the model-specific results).
+- **Open-ended summaries or drafts:** summaries were poor delegation jobs ([results C](docs/results.md#c-unprompted-single-file-delegation-re-measured-2026-10-17-run-20261017-213110)) and drafts have no measured quality result. Prefer checkable tasks.
 - **Judgment or synthesis:** quotes establish evidence location, not sound conclusions; re-checking the corpus erased the intended batch benefit ([results D](docs/results.md#d-unprompted-batch-routing)).
-- **Small files:** fixed orchestration overhead makes delegating files near the delegation floor cost the same or more, and smaller files cost more still ([docs/models.md](docs/models.md) has the model-specific results).
+- **Small files:** below the delegation floor, fixed orchestration overhead makes delegating cost more than a direct read ([docs/models.md](docs/models.md) has the model-specific results).
 - **Anything secret:** answers, quotes and fallback reads can reach Claude; local inference does not make this a private channel (see [Privacy and security](#privacy-and-security)).
 
 Outside Claude, save a job JSON file ([example below](#bulk-jobs)), then run `node "/path/to/plugin/batch/run.mjs" --job "/tmp/job.json" --number "/path/a" "/path/b"`. Use `--transcripts` instead of `--number` for session JSONL.
