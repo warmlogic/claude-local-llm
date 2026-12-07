@@ -55,7 +55,7 @@ for f in "$RUN_DIR"/judge/*.verdict.json; do
 done
 
 # Operator verdicts: \r stripped, blank lines skipped, anything else must be
-# "<answer id: <id>-<cfg>, or <id>-<cfg>-<rep> past rep 1> TAB <12-hex answer hash> TAB agree|disagree [TAB note]".
+# "<answer id: <id>-<cfg>, or <id>-<cfg>-<rep> past rep 1, main files only: a small file is graded on rep 1> TAB <12-hex answer hash> TAB agree|disagree [TAB note]".
 : > "$tmp/ops.jsonl"
 if [ -f "$RUN_DIR/review-verdicts.tsv" ]; then
   n=0
@@ -66,6 +66,7 @@ if [ -f "$RUN_DIR/review-verdicts.tsv" ]; then
     case "$verdict" in agree|disagree) ;; *) die "review-verdicts.tsv line $n: expected <answer id> TAB <answer hash> TAB agree|disagree TAB note" ;; esac
     [[ "$hash" =~ ^[0-9a-f]{12}$ ]] || die "review-verdicts.tsv line $n: the answer hash must be the 12 hex characters review.md shows"
     [[ "$aid" =~ ^f[0-9]+-(off|on)(-([2-9]|[1-9][0-9]+))?$ ]] && [ -s "$(answer_facts "$RUN_DIR" "$aid")" ] \
+      && { [ "$(answer_id "$aid")" = "$aid" ] && [[ "$aid" != *-*-[0-9]* ]] || [ "$(manifest_field "$RUN_DIR/corpus.tsv" "${aid%%-*}" 2)" = main ]; } \
       || die "review-verdicts.tsv line $n: $aid is not an answer in this run"
     if [ "$(answer_sha "$(answer_facts "$RUN_DIR" "$aid")" | cut -c1-12)" != "$hash" ]; then
       echo "report: warning: review-verdicts.tsv line $n: $aid was redone since that review (its answer changed); line ignored" >&2

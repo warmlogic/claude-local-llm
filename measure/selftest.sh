@@ -455,6 +455,9 @@ check "reps: an operator line names one rep's answer, and flipping it flips the 
 printf 'f03-on-1\t%s\tagree\n' "$(answer_sha "$TMP/v/facts/f03-on-1.json" | cut -c1-12)" > "$TMP/v/review-verdicts.tsv"; render; rc=$?
 check "reps: rep 1's answer is named <id>-<cfg>, so <id>-<cfg>-1 is not an answer" '1,1' "$([ $rc -ne 0 ] && echo 1 || echo 0),$(grep -c 'f03-on-1 is not an answer' "$TMP/v/report.err")"
 
+variant; printf 'f11-on-2\t%s\tagree\n' "$(answer_sha "$TMP/v/facts/f11-on-2.json" | cut -c1-12)" > "$TMP/v/review-verdicts.tsv"; render; rc=$?
+check "reps: a small file's rep 2+ is never graded, so an operator line naming it is refused" '1,1' "$([ $rc -ne 0 ] && echo 1 || echo 0),$(grep -c 'f11-on-2 is not an answer' "$TMP/v/report.err")"
+
 # --- timing, notes, header, review warnings ------------------------------------------------------------------------
 variant; mkf "$TMP/v" f04-on-1 on job f04 1 20700 no-call '{"duration_ms":70000}'
 mkf "$TMP/v" f05-on-1 on job f05 1 20700 ok '{"call_footers":[{"model":"local-fixture","ttft_ms":10,"total_s":null,"flags":[]}],"plugin_denials":["Skill"]}'; render
