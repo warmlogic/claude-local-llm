@@ -170,7 +170,7 @@ else
            (if .on.local_s != null then (.on.local_s | sec) elif .on.e2e_s != null then "\(.on.e2e_s | sec) (session)" else "n/a" end),
            (.off.e2e_s | sec), (.on.e2e_s | sec), slowcell,
            (.off.usable | ucell), (.on.usable | ucell),
-           ([(if .on.r1.also_read then "on: also opened the file" else empty end),
+           ([(if .on.r1.also_read then "on: also attempted to read the file" else empty end),
              (("off", "on") as $c | select(.[$c].r1.usage_match == false) | "\($c): usage differs from modelUsage"),
              (("off", "on") as $c | .[$c].r1.denials // [] | select(length > 0) | "\($c) denied: \(unique | join(" "))"),
              (("off", "on") as $c | .[$c].r1.plugin_denials // [] | select(length > 0) | "\($c) PLUGIN denied: \(unique | join(" "))"),

@@ -796,7 +796,7 @@ if [ "$lm_up" = 1 ]; then
   if oversized_ok <<<"$out"; then
     ok "oversized: ~61k digit-dense chars exceed the context window, error and no summary"
   elif jq -e '.call.text // "" | contains("estimated prefill time exceeds")' >/dev/null <<<"$out"; then
-    bad "oversized: houtini refused on its prefill estimate before sending, so the engine's context overflow was not exercised. Its cached timings in ~/.houtini-lm judge prefill too slow; the digit-dense fixture normally keeps the estimate low. Rerun after a few normal calls, or remove ~/.houtini-lm/model-cache.db ($(jq -c '.call' <<<"$out" | cut -c1-300))"
+    bad "oversized: houtini refused on its prefill estimate before sending, so the engine's context overflow was not exercised. Its cached timings in ~/.houtini-lm judge prefill too slow; the digit-dense fixture normally keeps the estimate low. Remove ~/.houtini-lm/model-cache.db (houtini rebuilds it) and rerun ($(jq -c '.call' <<<"$out" | cut -c1-300))"
   else
     bad "oversized: expected an engine context-window error; check that the model is loaded at 32768 tokens ($(jq -c '.call' <<<"$out" | cut -c1-300))"
   fi
