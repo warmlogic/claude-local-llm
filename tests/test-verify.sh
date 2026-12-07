@@ -326,6 +326,22 @@ codes=$(node --input-type=module -e "
 if [ "$codes" = "context_length_exceeded,context_length_exceeded,," ]; then
   ok "llama.cpp's overflow type maps to context_length_exceeded, bare or as a code; other numeric-code errors stay unlisted"
 else bad "upstreamCode aliases: $codes"; fi
+# A specific code in either field beats a category code (invalid_request_error, server_error) in the other,
+# bare or inside LM Studio's wrapped engine error, so the context diagnostic is never hidden by a category.
+codes=$(node --input-type=module -e "
+  import { upstreamCode } from '$REPO/server/endpoint.mjs';
+  const wrap = (e) => ({ error: 'Engine protocol predict request returned 400: ' + JSON.stringify({ error: e }) });
+  console.log([
+    { error: { code: 'invalid_request_error', type: 'exceed_context_size_error' } },
+    { error: { code: 'server_error', type: 'context_length_exceeded' } },
+    { error: { type: 'invalid_request_error', code: 'context_length_exceeded' } },
+    wrap({ code: 'invalid_request_error', type: 'exceed_context_size_error' }),
+    { error: { code: 'invalid_request_error', type: 'some_other_error' } },
+    { error: { code: 'invalid_request_error', type: 'server_error' } },
+  ].map((j) => upstreamCode(j)).join(','));" 2>&1)
+if [ "$codes" = "context_length_exceeded,context_length_exceeded,context_length_exceeded,context_length_exceeded,invalid_request_error,invalid_request_error" ]; then
+  ok "a specific code in either field wins over a category code in the other"
+else bad "upstreamCode precedence: $codes"; fi
 out=$(call "$(claims_on "$INSIDE" '["[oddcode] x"]' 1)")
 if jq -e '.call.isError and (.call.text | endswith("endpoint error (HTTP 400)")) and (.stderr | contains("upstream HTTP 400 with unlisted error code weird_code_x"))' >/dev/null <<<"$out" \
    && ! grep -q canary <<<"$out"; then ok "an unlisted error code goes to stderr only; the reply stays the bare status"

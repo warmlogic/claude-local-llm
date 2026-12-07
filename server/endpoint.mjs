@@ -36,13 +36,17 @@ const CODE_HINTS = {
 // code and its name in type ({"code":400,"type":"exceed_context_size_error"}); it maps to the
 // OpenAI-style code, so one diagnostic and one hint cover both.
 const CODE_ALIASES = { exceed_context_size_error: 'context_length_exceeded' };
+// OpenAI-style errors put a category in one field and the specific condition in the other
+// ({"type":"invalid_request_error","code":"context_length_exceeded"}), and engines differ in which
+// field holds which. A specific allowlisted code in either field wins over a category, so a category
+// never hides the condition that carries the remedy.
+const CATEGORY_CODES = new Set(['invalid_request_error', 'server_error']);
 const structuredCode = (err) => {
-  for (const c of [err?.code, err?.type]) {
-    if (typeof c !== 'string') continue;
-    const name = Object.hasOwn(CODE_ALIASES, c) ? CODE_ALIASES[c] : c;
-    if (ERROR_CODES.has(name)) return name;
-  }
-  return null;
+  const names = [err?.code, err?.type]
+    .filter((c) => typeof c === 'string')
+    .map((c) => (Object.hasOwn(CODE_ALIASES, c) ? CODE_ALIASES[c] : c))
+    .filter((name) => ERROR_CODES.has(name));
+  return names.find((name) => !CATEGORY_CODES.has(name)) ?? names[0] ?? null;
 };
 // LM Studio wraps an engine error as a string with this exact prefix and the engine's JSON after it,
 // e.g. a context overflow from its llama.cpp engine:
