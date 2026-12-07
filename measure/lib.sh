@@ -13,6 +13,10 @@ manifest_field() { awk -F'\t' -v id="$2" -v f="$3" '$1 == id {print $f}' "$1"; }
 sha256_of() { shasum -a 256 "$1" 2>/dev/null | cut -c1-64; }
 # answer_sha <facts-file>: the digest of a run's answer text; a verdict counts only for the answer it graded
 answer_sha() { jq -j '.answer // ""' "$1" 2>/dev/null | shasum -a 256 | cut -c1-64; }
+# answer_id <run>: the judged answer's name, the run name <id>-<cfg>-<rep> with rep 1's "-1" dropped (f01-on, f01-on-2);
+# judge files, review.md and review-verdicts.tsv use it. answer_facts <run-dir> <answer-id>: that run's facts file.
+answer_id() { case "$1" in *-1) echo "${1%-1}" ;; *) echo "$1" ;; esac; }
+answer_facts() { case "$2" in *-off|*-on) echo "$1/facts/$2-1.json" ;; *) echo "$1/facts/$2.json" ;; esac; }
 # selector_rule: the fingerprint of the corpus rule (the selector and its entropy guard); a manifest frozen under a
 # different fingerprint is refused
 selector_rule() { cat "$MDIR/select-corpus.sh" "$MDIR/entropy.mjs" | shasum -a 256 | cut -c1-64; }

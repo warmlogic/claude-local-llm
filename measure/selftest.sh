@@ -273,6 +273,15 @@ bash "$MDIR/judge.sh" "$R" --mech-only >/dev/null 2>&1
 check "judge: grading reads the run's copy, not the live file, and a missing copy is incomplete (ok null), not a fail" '[true,null,"no graded copy"]' \
   "$(jq -sc '[.[0].ok, .[1].ok, .[1].reason]' "$R/judge/f01-off.mech.json" "$R/judge/f02-off.mech.json")"
 cp "$FX/doc.md" "$DOC"
+# reps: every rep of a main file is its own judged answer (<id>-<cfg>-<rep> past rep 1); a small file is judged on rep 1
+R2="$TMP/run-reps"; mkdir -p "$R2/facts" "$R2/judge" "$R2/files"
+printf 'f01\tmain\tdoc\tsummary\t24000\tT\t%s\t%s\nf02\ts2k\tdoc\tsummary\t2000\tT\t%s\t%s\n' "$sha" "$DOC" "$sha" "$DOC" > "$R2/corpus.tsv"
+for id in f01 f02; do cp "$DOC" "$R2/files/$id"; for r in 1 2; do
+  facts on-ok on job 0 | jq -c --arg run "$id-on-$r" --arg id "$id" --argjson r "$r" --arg a "- rep $r answer" '. + {run: $run, id: $id, rep: $r, answer: $a}' > "$R2/facts/$id-on-$r.json"
+done; done
+MEASURE_CLAUDE="$TMP/fake-claude" bash "$MDIR/judge.sh" "$R2" >/dev/null 2>&1
+check "judge: every rep of a main file is judged on its own answer; a small file only on rep 1" 'f01-on f01-on-2 f02-on,1' \
+  "$(cd "$R2/judge" && ls ./*.verdict.json | sed 's|^\./||; s|\.verdict\.json$||' | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//'),$([ "$(jq -r .answer_sha "$R2/judge/f01-on-2.verdict.json")" = "$(answer_sha "$R2/facts/f01-on-2.json")" ] && grep -q 'rep 2 answer' "$R2/judge/f01-on-2.prompt" && echo 1 || echo 0)"
 
 # --- report.sh on synthetic runs: the completeness rule ------------------------------------------------------------
 # base: a full corpus (10 main summaries + 3 small), every run counted, off jobs 30000 and on jobs 3000 tokens
@@ -415,6 +424,40 @@ echo '{"ok":null,"reason":"no graded copy","extra_text":false}' > "$TMP/v/judge/
 check "usable: a failed mechanical check is no with its note; a missing check or graded copy is incomplete" 'no,1,incomplete,incomplete' \
   "$(cell '^\| f05 \| doc' | awk -F'|' '{gsub(/^ | $/, "", $22); print $22}'),$(grep -c 'on mechanical: evidence not verbatim' "$TMP/v/results.md"),$(cell '^\| f06 \| doc' | awk -F'|' '{gsub(/^ | $/, "", $22); print $22}'),$(cell '^\| f07 \| doc' | awk -F'|' '{gsub(/^ | $/, "", $22); print $22}')"
 
+# --- main-file reps (MEASURE_MAIN_REPS): each rep is a measured, judged answer; a file takes its median rep by cost --
+judged() { # judged <dir> <run>: a passing mechanical check and a usable verdict for that run's answer
+  local a; a=$(answer_id "$2")
+  echo '{"ok":true,"reason":null,"extra_text":false}' > "$1/judge/$a.mech.json"
+  jq -nc --arg sha "$(answer_sha "$1/facts/$2.json")" '{reference: ["x"], invented: [], missed: [], usable: true, reason: "r", judge_models: ["fake-judge"], answer_sha: $sha}' \
+    > "$1/judge/$a.verdict.json"
+}
+reps3() { # the base run with 3 reps of every main file and configuration, all measured and judged usable
+  variant; jq '.main_reps = 3' "$B/meta.json" > "$TMP/v/meta.json"
+  for i in 01 02 03 04 05 06 07 08 09 10; do for r in 2 3; do
+    mkf "$TMP/v" "f$i-off-$r" off job "f$i" "$r" 47000; mkf "$TMP/v" "f$i-on-$r" on job "f$i" "$r" 20700 ok "$ONF"
+    judged "$TMP/v" "f$i-off-$r"; judged "$TMP/v" "f$i-on-$r"
+  done; done
+}
+reps3; mkf "$TMP/v" f01-on-2 on job f01 2 18700 ok "$ONF"; mkf "$TMP/v" f01-on-3 on job f01 3 50700 ok "$ONF"; render
+check "reps: a main file takes its median rep by cost (jobs 3000, 1000, 33000: 3000, not the mean 12333); the gate sums medians; the header states the rule" \
+  '| f01 | doc | summary | 20–30k | 30000 | 3000 | 90% | 90% |,| Claude cost per job (Σ USD over 10 main files) | $0.3 | $0.03 (savings 90%) | ≥ 50% lower | PASS |,yes (3/3),1' \
+  "$(cell '^\| f01 \| doc' | cut -d'|' -f1-9)|,$(cell '^\| Claude cost'),$(cell '^\| f01 \| doc' | awk -F'|' '{gsub(/^ | $/, "", $22); print $22}'),$(grep -c 'Main files ran 3 reps per configuration' "$TMP/v/results.md")"
+reps3; mkf "$TMP/v" f02-on-2 on job f02 2 null timeout; render
+check "reps: an invalid rep is excluded, never a median of what is left: the file, its usable and both gates read incomplete" 'incomplete (2/3),incomplete,2' \
+  "$(cell '^\| f02 \| doc' | awk -F'|' '{gsub(/^ | $/, "", $7); print $7}'),$(cell '^\| f02 \| doc' | awk -F'|' '{gsub(/^ | $/, "", $22); print $22}'),$(grep -cE '^\| (Claude cost|Usable answers) .*\| FAIL \(incomplete: .*f02 on' "$TMP/v/results.md")"
+reps3; missed f03-on-2; missed f04-on-2; missed f04-on-3; render
+check "reps: a file counts usable when more than half of its reps are (2 of 3 yes, 1 of 3 no), and the gate counts files" \
+  'yes (judge bool differs) (2/3),no (judge bool differs) (1/3),| Usable answers | 10 of 10 | 9 of 10 | ≥ 8 of 10 | PASS |,1' \
+  "$(cell '^\| f03 \| doc' | awk -F'|' '{gsub(/^ | $/, "", $22); print $22}'),$(cell '^\| f04 \| doc' | awk -F'|' '{gsub(/^ | $/, "", $22); print $22}'),$(cell '^\| Usable answers'),$(grep -c '^## f04-on-2 (not usable)$' "$TMP/v/review.md")"
+printf 'f03-on-3\t%s\tdisagree\tmissed a point\n' "$(answer_sha "$TMP/v/facts/f03-on-3.json" | cut -c1-12)" > "$TMP/v/review-verdicts.tsv"; render
+check "reps: an operator line names one rep's answer, and flipping it flips the file's majority" 'no (op) (judge bool differs) (1/3)' \
+  "$(cell '^\| f03 \| doc' | awk -F'|' '{gsub(/^ | $/, "", $22); print $22}')"
+printf 'f03-on-1\t%s\tagree\n' "$(answer_sha "$TMP/v/facts/f03-on-1.json" | cut -c1-12)" > "$TMP/v/review-verdicts.tsv"; render; rc=$?
+check "reps: rep 1's answer is named <id>-<cfg>, so <id>-<cfg>-1 is not an answer" '1,1' "$([ $rc -ne 0 ] && echo 1 || echo 0),$(grep -c 'f03-on-1 is not an answer' "$TMP/v/report.err")"
+
+variant; printf 'f11-on-2\t%s\tagree\n' "$(answer_sha "$TMP/v/facts/f11-on-2.json" | cut -c1-12)" > "$TMP/v/review-verdicts.tsv"; render; rc=$?
+check "reps: a small file's rep 2+ is never graded, so an operator line naming it is refused" '1,1' "$([ $rc -ne 0 ] && echo 1 || echo 0),$(grep -c 'f11-on-2 is not an answer' "$TMP/v/report.err")"
+
 # --- timing, notes, header, review warnings ------------------------------------------------------------------------
 variant; mkf "$TMP/v" f04-on-1 on job f04 1 20700 no-call '{"duration_ms":70000}'
 mkf "$TMP/v" f05-on-1 on job f05 1 20700 ok '{"call_footers":[{"model":"local-fixture","ttft_ms":10,"total_s":null,"flags":[]}],"plugin_denials":["Skill"]}'; render
@@ -536,6 +579,17 @@ fresh=$(ls -d "$MH"/runs/*/ | tail -n 1)   # the newest run dir: this one
 check "run.sh: a fresh run records the loaded context and the endpoint in meta.json" 'loaded,32768,'"$ep32" \
   "$(jq -r '[.context.source, .context.tokens, .endpoint] | join(",")' "${fresh}meta.json" 2>/dev/null)"
 check "run.sh: a session gets the run's endpoint and pinned model as LOCAL_LLM_ENDPOINT_URL and LOCAL_LLM_MODEL" "$ep32 fake-context" "$(head -n 1 "$ENV_LOG")"
+: > "$FAKE_LOG"; MEASURE_MAIN_REPS=0 runsh; rc=$?; bad0=$(grep -c 'MEASURE_MAIN_REPS must be an odd positive integer' "$TMP/run.out")
+MEASURE_MAIN_REPS=two runsh; rc2=$?
+MEASURE_MAIN_REPS=2 runsh; rc3=$?
+check "run.sh: a MEASURE_MAIN_REPS that is not an odd positive integer (0, two, 2) is refused before any session" '1,1,1,1,1,1,0' \
+  "$([ $rc -ne 0 ] && echo 1 || echo 0),$bad0,$([ $rc2 -ne 0 ] && echo 1 || echo 0),$(grep -c 'MEASURE_MAIN_REPS must be an odd positive integer' "$TMP/run.out"),$([ $rc3 -ne 0 ] && echo 1 || echo 0),$(grep -c "got '2'" "$TMP/run.out"),$(wc -l < "$FAKE_LOG" | tr -d ' ')"
+# reps with MEASURE_ONLY: each rep runs every named main file in both configurations before the next rep starts
+mkdir -p "$TMP/mh2"; cp "$MH/corpus.tsv" "$MH/corpus.cutoff" "$TMP/mh2/"; selector_rule > "$TMP/mh2/corpus.rule"
+MH="$TMP/mh2" FAKE_CLAUDE="$TMP/env-claude" MEASURE_ENDPOINT="$ep32" MEASURE_LOCAL_MODEL=fake-context MEASURE_MAIN_REPS=3 MEASURE_ONLY="f01 f02" runsh "off on"
+check "run.sh: MEASURE_MAIN_REPS=3 with MEASURE_ONLY alternates configurations within each rep, and meta.json records it" \
+  'f01-off-1 f01-on-1 f02-off-1 f02-on-1 f01-off-2 f01-on-2 f02-off-2 f02-on-2 f01-off-3 f01-on-3 f02-off-3 f02-on-3,3' \
+  "$(grep -oE '^  f0[12]-(off|on)-[0-9]+:' "$TMP/run.out" | tr -d ' :' | tr '\n' ' ' | sed 's/ $//'),$(jq -r .main_reps "$(ls -d "$TMP"/mh2/runs/*/ | tail -n 1)meta.json" 2>/dev/null)"
 echo stale > "$MH/corpus.rule"
 
 # a resumed run measures under the context it started with: another loaded context dies before any session

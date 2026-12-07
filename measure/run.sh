@@ -15,7 +15,8 @@
 # root, default http://127.0.0.1:1234; recorded in meta.json and pinned into the snapshots and the session hook environment); MEASURE_RESELECT=1 (pick the
 # corpus again); MEASURE_ALLOW_SHORT=1 (run a manifest short of 10 main files or a small slot: an incomplete private
 # report whose gates cannot pass); MEASURE_CONFIGS ("off on"); MEASURE_ONLY (space-separated ids, e.g. "f01": a
-# partial run, also incomplete and private); MEASURE_JUDGE_MODEL, MEASURE_JUDGE_JOBS (see judge.sh).
+# partial run, also incomplete and private); MEASURE_MAIN_REPS (1: runs of each main file per configuration, an
+# odd positive integer; the report takes each file's median rep by cost); MEASURE_JUDGE_MODEL, MEASURE_JUDGE_JOBS (see judge.sh).
 set -uo pipefail
 
 MDIR="$(cd "$(dirname "$0")" && pwd -P)"
@@ -42,12 +43,15 @@ case "${1:-}" in
 esac
 if [ "$MODE" = resume ]; then   # a resumed run keeps the settings it started with
   CONFIGS=$(jq -r .configs "$RUN_DIR/meta.json"); ONLY=$(jq -r '.only // ""' "$RUN_DIR/meta.json")
+  MAIN_REPS=$(jq -r '.main_reps // 1' "$RUN_DIR/meta.json")
   MODEL=$(jq -r .model "$RUN_DIR/meta.json"); LOCAL_MODEL=$(jq -r .local_model "$RUN_DIR/meta.json")
   ENDPOINT=$(jq -r '.endpoint // "http://127.0.0.1:1234"' "$RUN_DIR/meta.json")
   [ -z "${MEASURE_ENDPOINT:-}" ] || [ "$MEASURE_ENDPOINT" = "$ENDPOINT" ] \
     || echo "measure: MEASURE_ENDPOINT differs from the recorded endpoint; using the recorded endpoint $ENDPOINT" >&2
 else
   CONFIGS="${MEASURE_CONFIGS:-off on}"; ONLY="${MEASURE_ONLY:-}"; MODEL="${MEASURE_MODEL:-}"
+  MAIN_REPS="${MEASURE_MAIN_REPS:-1}"
+  [[ "$MAIN_REPS" =~ ^[0-9]+$ ]] && (( MAIN_REPS % 2 == 1 )) || die "MEASURE_MAIN_REPS must be an odd positive integer (got '$MAIN_REPS'): the report takes each file's median rep, and an even count has no middle"
   LOCAL_MODEL="${MEASURE_LOCAL_MODEL:-qwen4-35b-a3b}"
   ENDPOINT="${MEASURE_ENDPOINT:-http://127.0.0.1:1234}"   # the LM Studio server; the self-test points it at a fake
 fi
@@ -132,14 +136,14 @@ if [ "$MODE" = new ]; then
     --arg server_pin "$(grep -oE '@houtini/lm@[0-9.]+' "$REPO/scripts/launch-server.sh" | head -n 1)" \
     --arg lms_version "$( (lms version 2>/dev/null || true) | sed 's/\x1b\[[0-9;]*m//g' | sed -n 's/^CLI commit: */commit /p' | head -n 1)" \
     --arg model "$MODEL" --arg local_model "$LOCAL_MODEL" --arg endpoint "$ENDPOINT" --arg run_dir "$RUN_DIR" --arg work_dir "$WORK" \
-    --arg configs "$CONFIGS" --arg only "$ONLY" --argjson ctl_reps "$CTL_REPS" --argjson small_reps "$SMALL_REPS" \
+    --arg configs "$CONFIGS" --arg only "$ONLY" --argjson ctl_reps "$CTL_REPS" --argjson small_reps "$SMALL_REPS" --argjson main_reps "$MAIN_REPS" \
     --argjson partial "$([ -n "$ONLY" ] && echo true || echo false)" \
     --argjson allow_short "$([ -n "$(corpus_shortfall "$MANIFEST")" ] && echo true || echo false)" \
     --argjson context "$CONTEXT" \
     '{date_start: $date_start, date_end: null, cutoff: $cutoff, repo_sha: $repo_sha, repo_dirty: $repo_dirty,
       claude_version: $claude_version, server_pin: $server_pin, lms_version: (if $lms_version == "" then "unknown" else $lms_version end),
       model: $model, local_model: $local_model, endpoint: $endpoint, run_dir: $run_dir, work_dir: $work_dir, configs: $configs, only: $only,
-      ctl_reps: $ctl_reps, small_reps: $small_reps, partial: $partial, allow_short: $allow_short, context: $context}' > "$RUN_DIR/meta.json" \
+      ctl_reps: $ctl_reps, small_reps: $small_reps, main_reps: $main_reps, partial: $partial, allow_short: $allow_short, context: $context}' > "$RUN_DIR/meta.json" \
     || die "writing meta.json"
 else
   wd=$(jq -r '.work_dir // empty' "$RUN_DIR/meta.json"); [ -n "$wd" ] || die "$RUN_DIR has no recorded session cwd; it predates --resume"
@@ -202,8 +206,9 @@ for r in $(seq 1 "$CTL_REPS"); do
   for c in $CONFIGS; do run_one "ctl-$c-$r" "$c" ctl "" "$r" "" "$CTL_PROMPT" "$RUN_DIR/plugin"; done
 done
 echo "main jobs"
-for id in $(awk -F'\t' '$2 == "main" {print $1}' "$RUN_DIR/corpus.tsv"); do
-  for c in $CONFIGS; do job "$id" "$c" 1; done
+main=$(awk -F'\t' '$2 == "main" {print $1}' "$RUN_DIR/corpus.tsv")
+for r in $(seq 1 "$MAIN_REPS"); do
+  for id in $main; do for c in $CONFIGS; do job "$id" "$c" "$r"; done; done
 done
 small=$(awk -F'\t' '$2 != "main" {print $1}' "$RUN_DIR/corpus.tsv")
 if [ -n "$small" ]; then

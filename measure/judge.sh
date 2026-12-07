@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Quality pass: one blind judge call per answer (rep 1 of every job, both configurations).
+# Quality pass: one blind judge call per answer (every rep of a main file, rep 1 of a small file, both configurations;
+# an answer is named by answer_id in lib.sh: f01-on for rep 1, f01-on-2 for rep 2).
 #   judge.sh <run-dir>              mechanical checks for every answer, then a judge call for each answer that
 #                                   ran ok, passed them, and has no stored verdict yet
 #   judge.sh <run-dir> --mech-only  mechanical checks only; never starts a session
-# Writes <run-dir>/judge/<id>-<cfg>.mech.json and, per judged answer, .prompt, .out.json and .verdict.json; a verdict
+# Writes <run-dir>/judge/<answer id>.mech.json and, per judged answer, .prompt, .out.json and .verdict.json; a verdict
 # records the hash of the answer it graded and is reused only while that answer stands.
 # The judge sees the full file (the run's hash-verified copy in files/<id>), the task, the usable definition and the
 # answer, but never the configuration: the skill's attribution note (a line like "_Summarized by the local model._")
@@ -32,12 +33,12 @@ manifest() { manifest_field "$RUN_DIR/corpus.tsv" "$1" "$2"; }
 
 # judge_one <aid>: build the prompt, call the judge, keep its structured output
 judge_one() {
-  local aid="$1" id="${1%-*}" path task out work rc prompt usable ref
-  path=$(manifest "$id" 8); task=$(manifest "$id" 4)
+  local aid="$1" id="${1%%-*}" facts path task out work rc prompt usable ref
+  facts=$(answer_facts "$RUN_DIR" "$aid"); path=$(manifest "$id" 8); task=$(manifest "$id" 4)
   prompt=$(task_field "$task" prompt "$path") && usable=$(task_field "$task" usable) && ref=$(task_field "$task" reference) \
     || { echo "  judge $aid: tasks.json lacks the prompt, usable or reference for task '$task'" >&2; return 1; }
   jq -rn --rawfile file "$RUN_DIR/files/$id" --arg prompt "$prompt" --arg usable "$usable" --arg ref "$ref" \
-    --slurpfile f "$RUN_DIR/facts/$aid-1.json" --arg note "$ATTRIBUTION_NOTE" '
+    --slurpfile f "$facts" --arg note "$ATTRIBUTION_NOTE" '
     ($f[0].answer // "" | split("\n") | map(select(test($note; "i") | not)) | join("\n")) as $answer
     | "You are grading one answer that an assistant gave to a task about a file. The full file comes first.\n\n"
       + "<file>\n" + $file + "\n</file>\n\n<task>\n" + $prompt + "\n</task>\n\n"
@@ -56,7 +57,7 @@ judge_one() {
   rmdir "$work" 2>/dev/null
   if [ "$rc" -eq 0 ] && jq -e '.structured_output | type == "object" and (.reference | type) == "array" and (.invented | type) == "array"
             and (.missed | type) == "array" and (.usable | type) == "boolean"' "$out" >/dev/null 2>&1; then
-    jq --arg sha "$(answer_sha "$RUN_DIR/facts/$aid-1.json")" '.structured_output + {judge_models: (.modelUsage // {} | keys), answer_sha: $sha}' \
+    jq --arg sha "$(answer_sha "$facts")" '.structured_output + {judge_models: (.modelUsage // {} | keys), answer_sha: $sha}' \
       "$out" > "$RUN_DIR/judge/$aid.verdict.json.new" && mv "$RUN_DIR/judge/$aid.verdict.json.new" "$RUN_DIR/judge/$aid.verdict.json" \
       || { echo "  judge $aid: could not write the verdict" >&2; return 1; }
     echo "  judge $aid: usable=$(jq -r .usable "$RUN_DIR/judge/$aid.verdict.json")"
@@ -70,11 +71,12 @@ if [ "${2:-}" = --one ]; then judge_one "$3"; exit $?; fi
 
 labels=$(jq -c .labels "$MDIR/tasks.json")
 todo=()
-for f in "$RUN_DIR"/facts/f*-1.json; do
+for f in "$RUN_DIR"/facts/f*.json; do
   [ -e "$f" ] || continue
-  aid=$(basename "$f" .json); aid="${aid%-1}"; id="${aid%-*}"
+  run=$(basename "$f" .json); id="${run%%-*}"; aid=$(answer_id "$run")
   path=$(manifest "$id" 8); task=$(manifest "$id" 4)
   [ -n "$path" ] || die "$id is not in the run's manifest"
+  [ "$run" = "$aid-1" ] || [ "$(manifest "$id" 2)" = main ] || continue   # a small file is judged on rep 1 only
   # Grade only the measured text: run.sh's hash-verified copy in files/<id>, never the live file, which may have
   # changed or vanished since. An answer with no matching copy is marked ok:null (incomplete) and never graded.
   if [ "$(sha256_of "$RUN_DIR/files/$id")" != "$(manifest "$id" 7)" ]; then
