@@ -2,7 +2,7 @@
 
 Offload file-heavy, low-stakes text jobs from Claude Code to a model running locally in LM Studio.
 
-Unprompted single-file delegation is off by default (`delegate_tasks` is empty). On real files with today's local model, delegated answers were usable 4/10 vs 8/10 when Claude read the file itself, and cost 3% more. Claude reads the file itself unless you explicitly ask, for example, "use the local model to classify …", or opt in to task kinds such as `classify,extract` in the plugin configuration.
+Unprompted single-file delegation is off by default (`delegate_tasks` is empty). On real files with Qwen3.6-35B-A3B Splash, delegated answers were usable 4/10 vs 8/10 when Claude read the file itself, and cost 3% more; the same measurement on Qwen4-35B-A3B, the current model, is pending. Claude reads the file itself unless you explicitly ask, for example, "use the local model to classify …", or opt in to task kinds such as `classify,extract` in the plugin configuration.
 
 When enabled, the size hint names eligible task kinds for files from about 30k characters through the loaded model's context cap (about 45k without a size hint). The local model reads the file and returns text; only its answer and any lines Claude spot-checks enter Claude's context. Claude treats the answer as a draft and checks it in proportion to what depends on it. Above-cap warnings remain active with delegation off. Batch classification, extraction and mining across many files use `batch-local` only when you explicitly request the local model or a batch/local run. Single-file jobs never start batch.
 
@@ -12,7 +12,7 @@ The rules behind this list, with every measurement, are in [docs/best-practices.
 
 - **An explicit single-file job:** “Use the local model to extract ERROR messages from /path/to/app.log.” Use files from 30k characters through the loaded context cap, with output you can check.
 - **A deliberate batch over many files or transcripts:** “Use the local model to classify these 200 tickets in /path/to/tickets.” Or: “Run a local batch over these transcripts to mine corrections with quotes.” Choose classification, narrow extraction or mining with evidence; [batch measurements](docs/results.md#d-unprompted-batch-routing) explain why this requires an explicit request.
-- **Measured opt-in delegation:** once your model measures well, set `delegate_tasks` to kinds such as `classify,extract`, then ask “Classify /path/to/large-document.md by topic.” [The current model's results](docs/results.md#c-unprompted-single-file-delegation-re-measured-2026-10-17-run-20261017-213110) keep this off by default.
+- **Measured opt-in delegation:** once your model measures well, set `delegate_tasks` to kinds such as `classify,extract`, then ask “Classify /path/to/large-document.md by topic.” [The Qwen3.6 Splash results](docs/results.md#c-unprompted-single-file-delegation-re-measured-2026-10-17-run-20261017-213110) keep this off by default; the Qwen4 measurement is pending.
 
 Don't use it for:
 
@@ -311,7 +311,7 @@ LM Studio is not serving, or no model is loaded. `Invalid model identifier ... j
 
 ### Claude never delegates
 
-This is the default: `delegate_tasks` is empty because real-file delegation produced fewer usable answers (4/10 vs 8/10) and cost 3% more. Ask explicitly ("use the local model to classify …") to test your setup, or save `{"delegate_tasks":"classify,extract"}` to opt in. Unprompted delegation then applies only to the kinds named by the size hint, from about 30k characters through the loaded context cap. Inputs above the cap should be split or read directly; many-file and mining jobs use `batch/run.mjs` only on an explicit local-model or batch/local request.
+This is the default: `delegate_tasks` is empty because real-file delegation on Qwen3.6 Splash produced fewer usable answers (4/10 vs 8/10) and cost 3% more (Qwen4 is not yet measured). Ask explicitly ("use the local model to classify …") to test your setup, or save `{"delegate_tasks":"classify,extract"}` to opt in. Unprompted delegation then applies only to the kinds named by the size hint, from about 30k characters through the loaded context cap. Inputs above the cap should be split or read directly; many-file and mining jobs use `batch/run.mjs` only on an explicit local-model or batch/local request.
 
 ## Swapping the server
 
