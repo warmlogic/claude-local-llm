@@ -2,7 +2,7 @@
 
 Offload file-heavy, low-stakes text jobs from Claude Code to a model running locally. The plugin needs an OpenAI-compatible chat server on loopback; LM Studio is the tested and recommended runner, and the only one tried ([runners](docs/models.md#runners)). Any chat model it serves can work, loaded at a 32k context (the recommended setting); the setup below uses the tested one, and [docs/models.md](docs/models.md) lists every model tried, what each measured, and how to try another.
 
-Unprompted single-file delegation is off by default (`delegate_tasks` is empty). On real files, delegated answers were usable 4/10 vs 8/10 for a direct read on Qwen3.6-35B-A3B Splash, and 7/8 vs 7/8 at 11% more Claude cost on the tested model ([docs/models.md](docs/models.md)): no better answers and no saving. Claude reads the file itself unless you explicitly ask, for example, "use the local model to classify …", or opt in to task kinds such as `classify,extract` in the plugin configuration.
+Unprompted single-file delegation is off by default (`delegate_tasks` is empty). On real files, delegated answers were usable 4/10 vs 8/10 for a direct read on Qwen3.6-35B-A3B Splash, and no better answers and no saving on the tested model (counts, costs and exclusions are in [docs/models.md](docs/models.md)). Claude reads the file itself unless you explicitly ask, for example, "use the local model to classify …", or opt in to task kinds such as `classify,extract` in the plugin configuration.
 
 When enabled, the size hint names eligible task kinds for files from about 30k characters through the loaded model's context cap (about 45k without a size hint). The local model reads the file and returns text; only its answer and any lines Claude spot-checks enter Claude's context. Claude treats the answer as a draft and checks it in proportion to what depends on it. Above-cap warnings remain active with delegation off. Batch classification, extraction and mining across many files use `batch-local` only when you explicitly request the local model or a batch/local run. Single-file jobs never start batch.
 
@@ -18,7 +18,7 @@ Don't use it for:
 
 - **Open-ended summaries or drafts:** summaries were usable 0/3; drafts have no measured quality result. Prefer checkable tasks ([results C](docs/results.md#c-unprompted-single-file-delegation-re-measured-2026-10-17-run-20261017-213110)).
 - **Judgment or synthesis:** quotes establish evidence location, not sound conclusions; re-checking the corpus erased the intended batch benefit ([results D](docs/results.md#d-unprompted-batch-routing)).
-- **Small files:** fixed orchestration overhead makes 20k–25k files cost the same or more; below 20k is unmeasured ([results](docs/results.md)).
+- **Small files:** fixed orchestration overhead makes 20k–25k files cost the same or more on Qwen3.6, and smaller files cost more still on Qwen4 ([results](docs/results.md), [docs/models.md](docs/models.md)).
 - **Anything secret:** answers, quotes and fallback reads can reach Claude; local inference does not make this a private channel (see [Privacy and security](#privacy-and-security)).
 
 Outside Claude, save a job JSON file ([example below](#bulk-jobs)), then run `node "/path/to/plugin/batch/run.mjs" --job "/tmp/job.json" --number "/path/a" "/path/b"`. Use `--transcripts` instead of `--number` for session JSONL.
