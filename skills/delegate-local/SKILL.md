@@ -27,7 +27,7 @@ Swapping the server edits this table and the `allowed-tools` line above, nothing
 
 ## When to delegate
 
-Delegate unprompted only for the task kinds named by the size hint (the operator opts in with `delegate_tasks`, e.g. `classify,extract`). With no hint naming kinds, delegate only when the user explicitly asks for the local model ("use the local model to …").
+Delegate unprompted only for the task kinds named by the size hint (the operator opts in with `delegate_tasks`, e.g. `extract`). With no hint naming kinds, delegate only when the user explicitly asks for the local model ("use the local model to …").
 
 A bounded eligible text job over one or a few files totaling about 30k characters up to the cap stated by the size hint, which follows the loaded model's context. With a size hint, use its stated size; do not run `wc -c`. Without a hint, get the size without reading the file: `wc -c <file>` (sum for several; bytes are a char proxy), and assume a cap of about 45k. Below 30k, read it yourself. The cap reserves prompt and answer room using 1.6 chars/token. Numeric data (about 1.0 chars/token) can still overflow; that fails loudly with a Too big value, and you read the file yourself.
 

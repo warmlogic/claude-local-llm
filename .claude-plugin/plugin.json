@@ -27,7 +27,7 @@
     "delegate_tasks": {
       "type": "string",
       "title": "Delegated task kinds",
-      "description": "Default off: on Qwen4-35B-A3B, mixed real-file tasks matched a direct read in quality and cost 11% more; extraction alone on Splash cost about a third less, with slightly lower per-session reliability (docs/models.md). Opt in with a comma-separated value such as extract; classify costs more delegated than a skim of the file's start. Known read-only kinds: classify, extract, summarize, draft; enable only kinds measured as reliable on your local model.",
+      "description": "Default off: mixed real-file tasks cost more delegated than read directly; extraction is the measured case that can cost less, with slightly lower per-session reliability (per-model numbers in docs/models.md). Opt in with a comma-separated value such as extract; classify costs more delegated than a skim of the file's start. Known read-only kinds: classify, extract, summarize, draft; enable only kinds measured as reliable on your local model.",
       "default": ""
     }
   }

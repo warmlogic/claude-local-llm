@@ -2,7 +2,7 @@
 
 Offload file-heavy, low-stakes text jobs from Claude Code to a model running locally. The plugin needs an OpenAI-compatible chat server on loopback; LM Studio is the tested and recommended runner, and the only one tried ([runners](docs/models.md#runners)). Any chat model it serves can work, loaded at a 32k context (the recommended setting); the setup below uses the tested one, and [docs/models.md](docs/models.md) lists every model tried, what each measured, and how to try another.
 
-Unprompted single-file delegation is off by default (`delegate_tasks` is empty). On real files, delegated answers were usable 4/10 vs 8/10 for a direct read on Qwen3.6-35B-A3B Splash, and no better answers and no saving on the tested model (counts, costs and exclusions are in [docs/models.md](docs/models.md)). Claude reads the file itself unless you explicitly ask, for example, "use the local model to classify …", or opt in to a task kind such as `extract` in the plugin configuration. Extraction is the measured case: on Qwen4 Splash it cost about a third less than a direct read, with slightly lower per-session reliability ([docs/models.md](docs/models.md)).
+Unprompted single-file delegation is off by default (`delegate_tasks` is empty). On real files, delegated answers were usable 4/10 vs 8/10 for a direct read on Qwen3.6-35B-A3B Splash, and no better answers and no saving on the tested model (counts, costs and exclusions are in [docs/models.md](docs/models.md)). Claude reads the file itself unless you explicitly ask, for example, "use the local model to classify …", or opt in to a task kind such as `extract` in the plugin configuration. Extraction is the measured case: it can cost less than a direct read, with slightly lower per-session reliability ([docs/models.md](docs/models.md) has the numbers per model).
 
 When enabled, the size hint names eligible task kinds for files from about 30k characters through the loaded model's context cap (about 45k without a size hint). The local model reads the file and returns text; only its answer and any lines Claude spot-checks enter Claude's context. Claude treats the answer as a draft and checks it in proportion to what depends on it. Above-cap warnings remain active with delegation off. Batch classification, extraction and mining across many files use `batch-local` only when you explicitly request the local model or a batch/local run. Single-file jobs never start batch.
 
@@ -12,7 +12,7 @@ The rules behind this list, with every measurement, are in [docs/best-practices.
 
 - **An explicit single-file job:** “Use the local model to extract ERROR messages from /path/to/app.log.” Use files from 30k characters through the loaded context cap, with output you can check.
 - **A deliberate batch over many files or transcripts:** “Use the local model to classify these 200 tickets in /path/to/tickets.” Or: “Run a local batch over these transcripts to mine corrections with quotes.” Choose classification, narrow extraction or mining with evidence; [batch measurements](docs/results.md#d-unprompted-batch-routing) explain why this requires an explicit request.
-- **Measured opt-in delegation:** once your model measures well, set `delegate_tasks` to a kind such as `extract`, then ask “List every ERROR in /path/to/large.log as JSON with its time and message.” Leave out `classify`: Claude classifies a large file more cheaply by skimming its start than by delegating. Extraction is the measured case, cheaper than a direct read on Qwen4 Splash with slightly lower per-session reliability ([docs/models.md](docs/models.md)). [The Qwen3.6 Splash results](docs/results.md#c-unprompted-single-file-delegation-re-measured-2026-10-17-run-20261017-213110) keep this off by default; [docs/models.md](docs/models.md) says which models have been measured.
+- **Measured opt-in delegation:** once your model measures well, set `delegate_tasks` to a kind such as `extract`, then ask “List every ERROR in /path/to/large.log as JSON with its time and message.” Leave out `classify`: Claude classifies a large file more cheaply by skimming its start than by delegating. Extraction is the measured case, which can be cheaper than a direct read with slightly lower per-session reliability ([docs/models.md](docs/models.md) has the numbers per model). [The Qwen3.6 Splash results](docs/results.md#c-unprompted-single-file-delegation-re-measured-2026-10-17-run-20261017-213110) keep this off by default; [docs/models.md](docs/models.md) says which models have been measured.
 
 Don't use it for:
 
@@ -214,7 +214,7 @@ printf '%s\n' '{"allowed_dirs": "$HOME/logs,$HOME/projects"}' |
   claude --plugin-dir "$HOME/github/claude-local-llm" plugin configure local-llm@inline --values-stdin
 ```
 
-This writes `pluginConfigs["local-llm@inline"].options` in `~/.claude/settings.json`. Restart Claude Code to apply it. The same command works for `endpoint_url`, `model` and `delegate_tasks`. To opt in to unprompted classification and extraction:
+This writes `pluginConfigs["local-llm@inline"].options` in `~/.claude/settings.json`. Restart Claude Code to apply it. The same command works for `endpoint_url`, `model` and `delegate_tasks`. To opt in to unprompted extraction:
 
 ```bash
 printf '%s\n' '{"delegate_tasks":"extract"}' |
@@ -262,7 +262,7 @@ Success looks like this:
 - The result contains a footer such as `Model: qwen4-35b-a3b | 9071→552 tokens | TTFT: 8530ms, 66.0 tok/s, 16.9s | unknown · 1 file(s) read`. `Model:` names the model you loaded. A token count followed by `(N reasoning / M visible)` means the model thought despite the thinking-off request, which makes it slow; see [docs/models.md](docs/models.md).
 - Claude's reply says the local model produced the classification.
 
-Optional: after opting in with `delegate_tasks=extract`, to see whether Claude delegates unprompted, ask "List the five slowest jobs in $PWD/smoke.log as JSON with job number and ms." That depends on the model's judgment, so it is probabilistic; a miss is not a setup failure. Clean up when you are done: `rm -r "$HOME/github/local-llm-smoke"`.
+Optional: after opting in with `delegate_tasks=extract`, to see whether Claude delegates unprompted, ask "List the five slowest jobs in ./smoke.log as JSON with job number and ms." That depends on the model's judgment, so it is probabilistic; a miss is not a setup failure. Clean up when you are done: `rm -r "$HOME/github/local-llm-smoke"`.
 
 ## Troubleshooting
 
@@ -313,7 +313,7 @@ LM Studio is not serving, or no model is loaded. `Invalid model identifier ... j
 
 ### Claude never delegates
 
-This is the default: `delegate_tasks` is empty because real-file delegation across mixed tasks produced no more usable answers than a direct read and cost more, on Qwen3.6 Splash and on the tested model ([docs/models.md](docs/models.md)). Ask explicitly ("use the local model to classify …") to test your setup, or save `{"delegate_tasks":"extract"}` to opt in: extraction alone, on Qwen4 Splash, cost less than a direct read with slightly lower per-session reliability. Unprompted delegation then applies only to the kinds named by the size hint, from about 30k characters through the loaded context cap. Inputs above the cap should be split or read directly; many-file and mining jobs use `batch/run.mjs` only on an explicit local-model or batch/local request.
+This is the default: `delegate_tasks` is empty because real-file delegation across mixed tasks produced no more usable answers than a direct read and cost more, on Qwen3.6 Splash and on the tested model ([docs/models.md](docs/models.md)). Ask explicitly ("use the local model to classify …") to test your setup, or save `{"delegate_tasks":"extract"}` to opt in: extraction alone can cost less than a direct read, with slightly lower per-session reliability (numbers per model in [docs/models.md](docs/models.md)). Unprompted delegation then applies only to the kinds named by the size hint, from about 30k characters through the loaded context cap. Inputs above the cap should be split or read directly; many-file and mining jobs use `batch/run.mjs` only on an explicit local-model or batch/local request.
 
 ## Swapping the server
 
