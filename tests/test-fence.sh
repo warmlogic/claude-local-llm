@@ -753,6 +753,19 @@ out=$(run_launcher "$TMP/root" code_task_files '{"paths":[],"task":"x"}')
 if jq -e '.call.isError and (.call.text | contains("Error: paths must be a non-empty array"))' >/dev/null <<<"$out"; then ok "empty paths: the tool error says 'paths must be a non-empty array'"
 else bad "empty paths: expected 'paths must be a non-empty array' ($(jq -c '.call' <<<"$out" | cut -c1-300))"; fi
 
+# The oversized case passes only on an error the skill would read as Too big: its text must contain a value
+# from the Too big row of the skill's names table, read from the skill itself.
+TOO_BIG=$(grep -E '^\| Too big \|' "$REPO/skills/delegate-local/SKILL.md" | grep -o '`[^`]*`' | tr -d '`' | jq -R . | jq -sc .)
+if jq -e 'length > 0' >/dev/null 2>&1 <<<"${TOO_BIG:-null}"; then ok "skill's Too big row read: $TOO_BIG"
+else bad "the Too big row of skills/delegate-local/SKILL.md is missing or lists no values"; TOO_BIG='[]'; fi
+oversized_ok() { jq -e --argjson tb "$TOO_BIG" '.call.isError and (.call.text as $t | any($tb[]; . as $v | $t | contains($v))) and (.call.text | test("Model:") | not)' >/dev/null; }
+LLAMA_OVF='Error: Upstream model error mid-stream: Engine protocol predict request returned 400: {"error":{"code":400,"message":"request (127091 tokens) exceeds the available context size (32768 tokens), try increasing it","type":"exceed_context_size_error","n_prompt_tokens":127091,"n_ctx":32768}}'
+if jq -n --arg t "$LLAMA_OVF" '{call: {isError: true, text: $t}}' | oversized_ok; then ok "oversized matcher: accepts llama.cpp's overflow text"
+else bad "oversized matcher: rejects llama.cpp's overflow text"; fi
+if jq -n '{call: {isError: true, text: "Error: Upstream model error mid-stream: maximum context length exceeded"}}' | oversized_ok; then
+  bad "oversized matcher: accepts an overflow message the skill's Too big row does not name"
+else ok "oversized matcher: rejects an overflow message the skill's Too big row does not name"; fi
+
 if [ "$lm_up" = 1 ]; then
   out=$(read_files "$TMP/root" "$TMP/root/twenty-k.txt")
   if jq -e '(.call != null and .call.isError == false) and (.call.text | test("1 file\\(s\\) read")) and (.call.text | test("Model:"))' >/dev/null <<<"$out"; then
@@ -764,7 +777,7 @@ if [ "$lm_up" = 1 ]; then
   # LM Studio is expected at a 32k context. Over it, houtini surfaces the upstream error; no summary.
   gen_text 130000 > "$TMP/root/huge.txt"
   out=$(read_files "$TMP/root" "$TMP/root/huge.txt")
-  if jq -e '.call.isError and (.call.text | test("context_length_exceeded|exceed_context_size_error|context length"; "i")) and (.call.text | test("Model:") | not)' >/dev/null <<<"$out"; then
+  if oversized_ok <<<"$out"; then
     ok "oversized: ~130k chars exceeds the context window, error and no summary"
   else
     bad "oversized: expected a context-window error; the suite assumes the model is loaded at 32k context, so a context above ~45k tokens fails here by design ($(jq -c '.call' <<<"$out" | cut -c1-300))"
