@@ -33,7 +33,7 @@ Status:
 
 ## Prerequisites
 
-- An Apple Silicon Mac with 64 GB of memory. The recommended model is a 36.08 GB download that occupies 33.6 GiB when loaded, and macOS by default lets the GPU use about three quarters of memory (about 48 GB on a 64 GB Mac).
+- An Apple Silicon Mac with enough memory for the model. For the recommended model that means 64 GB: it is a 36.08 GB download that occupies 33.6 GiB when loaded, and macOS by default lets the GPU use about three quarters of memory (about 48 GB on a 64 GB Mac). The plugin uses whichever model LM Studio has loaded, so a smaller model needs only enough memory for itself at its loaded context.
 - Node.js with `npx`. The plugin starts its server with `npx`.
 - [LM Studio](https://lmstudio.ai) and its `lms` command line tool, with its server running on loopback (section 3) and a model loaded (section 2). The alternative is LM Studio's just-in-time model loading with the plugin's `model` option set: LM Studio then loads that model on the first request (see section 2).
 - A model loaded with a context of 32,768 tokens (32k), the recommended setting. The plugin's 30k-character floor first fits at 22,846 tokens: the cap is `floor((contextTokens - 4096) * 1.6)` characters, so a model loaded at 8,192 tokens caps out near 6.5k characters and nothing at or above the floor fits. When the loaded context is that small, the size hint adds a sentence to its too-big line saying to raise it, and `measure/run.sh` warns in its preflight. A model can load at a smaller default context, and a just-in-time load uses that default. Set the context length in LM Studio's load settings, or load from the command line with `lms load <model> --context-length 32768` (section 2 has the full command).
