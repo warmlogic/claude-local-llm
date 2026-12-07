@@ -262,7 +262,7 @@ test('skill scales spot-checks to stakes while retaining verification safeguards
   assert.match(verify, /Reject an empty answer, any flag in the table, or an `Error:` result/);
   assert.match(verify, /For extraction ask for JSON and parse it; reject malformed output/);
   assert.match(verify, /No spot-check when no single fact in the answer is load-bearing/);
-  assert.match(verify, /When a value, number, name or quoted line matters to the user's question \(extractions, drafts that quote the file\), use one targeted Grep for it \(a few lines\)/);
+  assert.match(verify, /When a value, number, name or quoted line matters to the user's question \(extractions, drafts that quote the file\), make exactly one Grep tool call for it \(a few lines\): no Read, `sed`, `head` or second search/);
   assert.match(verify, /never read a successfully delegated file in full by any means/);
   assert.match(verify, /Flags and partial reads: see When it fails/);
   const fails = skill.split('## When it fails\n')[1];
