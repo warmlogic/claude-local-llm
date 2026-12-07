@@ -5,7 +5,7 @@ The plugin works with a local chat model behind an OpenAI-compatible server on l
 ## What the plugin needs from a model
 
 - **A chat model on an OpenAI-compatible server on loopback.** The plugin sends requests to `/v1/chat/completions` and lists models at `/v1/models`, at an `endpoint_url` whose host is `127.0.0.1`, `localhost` or `[::1]` (README, section 3). In LM Studio any engine can serve it (llama.cpp for GGUF files, MLX, and others).
-- **Strict JSON Schema output.** `verify_claims` and the batch runner send `response_format: {type: "json_schema", ...}` (strict in the batch runner) and expect the reply to follow it. A server that serves plain chat but rejects or ignores that field passes the smoke test and fails those two.
+- **Strict JSON Schema output.** `verify_claims` and the batch runner both request strict JSON Schema output (`response_format` with `type: "json_schema"` and `strict: true`). A server that rejects that field fails both, and one that ignores it can return replies they reject, while still passing the smoke test.
 - **A loaded context of at least 32,768 tokens.** The size hint caps a delegated file at `floor((contextTokens - 4096) * 1.6)` characters (`scripts/context-cap.mjs`). The 30k-character floor first fits at 22,846 tokens, and 32,768 gives a cap of 45,875 characters.
 - **Thinking that turns off on request.** Claude does the reasoning, so the plugin asks for thinking off on every call. Houtini runs with `HOUTINI_LM_THINKING=off`, which sends `enable_thinking: false` and, when the server is LM Studio, `reasoning_effort: "none"`. The verify server and the batch runner send `reasoning_effort: "none"` themselves. A model whose engine ignores this still answers, but it is slower and can spend its answer budget on thinking.
 - **A context overflow reported with a code the plugin knows.** Each engine reports an oversized prompt in its own way. The plugin recognizes `context_length_exceeded` and the aliases in `CODE_ALIASES` (`server/endpoint.mjs`), and the skill's Too big row lists the same strings. With a known code, an oversized file ends as "too big" and Claude reads slices instead. With an unknown code it ends as a generic failure.
@@ -56,37 +56,38 @@ Steps 1 to 4 are enough to use a model. Steps 5 to 8 check it and record it here
 2. **Load it at 32k context or more.** Run `lms load <key> --context-length 32768`, then `lms ps`: the `CONTEXT` column must read at least `32768`. If several builds share the key, check which one loaded. `curl -s http://127.0.0.1:1234/api/v0/models | jq '.data[] | select(.state == "loaded") | {id, compatibility_type, quantization, loaded_context_length}'` shows each loaded model's format (`gguf`, `mlx`) and quantization. README section 2 explains how `lms load` chooses among builds (separate keys prompt without `--yes`; variants under one key load the My Models default).
 3. **Point the plugin at it.** If it is the only chat model loaded, save an empty `model` option (`{"model":""}`). If other chat models are loaded too, save `{"model":"<key>"}`: `verify_claims` refuses to guess between several loaded chat models, and houtini picks one by itself. A pin left from an earlier model keeps asking for that model. Save options with `claude plugin configure local-llm@ai-plugin-marketplace --values-stdin` for the marketplace install, or the `--plugin-dir` form README section 4 shows for a clone, then restart Claude Code.
 4. **Run the README's smoke test.** The plugin must be installed with `allowed_dirs` set (README section 4 and [Choose the folders the local model may read](../README.md#choose-the-folders-the-local-model-may-read)), and the smoke test's folder must be inside one of those folders. The footer's `Model:` field must name `<key>`. Your speed and token counts will differ from the example.
-5. **Check that thinking is off.** In the smoke test's footer, `tokens (N reasoning / M visible)` means the model thought; with thinking off, that part does not appear. Engines that do not report reasoning tokens show it as slow answers instead (compare `TTFT` and the total time with the table above). The plugin sends two kinds of thinking-off request: houtini sends `enable_thinking: false` (top level and in `chat_template_kwargs`) plus `reasoning_effort: "none"`, while `verify_claims` and the batch runner send only `reasoning_effort: "none"`. Test each against a baseline by comparing the reasoning tokens:
+5. **Check that thinking is off.** Houtini and the other two components send different requests, so check each the way it really runs.
+   - **Houtini (`code_task_files`).** The smoke test made a real houtini call. In its footer, `tokens (N reasoning / M visible)` means the model thought despite the request; with thinking off that part does not appear. Engines that do not report reasoning tokens give no such count, so judge by time instead (compare `TTFT` and the total with the table above).
+   - **`verify_claims` and the batch runner.** They send only `reasoning_effort: "none"`. Send the same and read the result:
 
-   ```bash
-   ask() { printf '%s' "{\"model\":\"<key>\",\"messages\":[{\"role\":\"user\",\"content\":\"Name three primary colors.\"}],\"max_tokens\":400$1}" |
-     curl -s http://127.0.0.1:1234/v1/chat/completions -H 'content-type: application/json' -d @- |
-     jq -c '{error, content: .choices[0].message.content[0:40], reasoning: .usage.completion_tokens_details.reasoning_tokens}'; }
-   ask ''                                    # baseline
-   ask ',"reasoning_effort":"none"'          # what verify_claims and the batch runner send
-   ask ',"enable_thinking":false,"chat_template_kwargs":{"enable_thinking":false},"reasoning_effort":"none"'   # what houtini sends to LM Studio
-   ```
+     ```bash
+     printf '%s' '{"model":"<key>","messages":[{"role":"user","content":"Name three primary colors."}],"max_tokens":400,"reasoning_effort":"none"}' |
+       curl -s http://127.0.0.1:1234/v1/chat/completions -H 'content-type: application/json' -d @- |
+       jq -c '{error, finish: .choices[0].finish_reason, content: .choices[0].message.content[0:40], reasoning: .usage.completion_tokens_details.reasoning_tokens}'
+     ```
 
-   Each line must show content; an error or empty content means the server rejected that request, so fix that first. `reasoning: null` means the server does not report reasoning tokens, which is inconclusive: judge by the time and length of the answer instead. A model that thinks at baseline must show 0 reasoning tokens on both other lines.
+     An `error` means the server rejected the field. `finish: "stop"` with content and `reasoning: 0` means thinking is off. A positive `reasoning`, or `finish: "length"` with no content, means the model thought. `reasoning: null` means the server does not report it; drop the field from the request and compare the time and output length.
 
    If thinking stays on, try another build or engine of the model (Qwen4's MLX build ignored the request). Do not turn on unprompted delegation for a model that keeps thinking.
 
-6. **Check the context-overflow error.** Send a prompt far over the context (this one is about 229k tokens on Qwen's tokenizer; make it longer for a larger context) and read the error:
+6. **Check the context-overflow error.** Send a prompt far over the context (this one is about 229k tokens on Qwen's tokenizer; make it longer for a larger context) and note the error's identifier:
 
    ```bash
    seq 1 40000 | jq -Rs --arg m "<key>" '{model: $m, messages: [{role: "user", content: .}], max_tokens: 1}' |
      curl -s http://127.0.0.1:1234/v1/chat/completions -H 'content-type: application/json' -d @- | jq .
    ```
 
-   The error's `code` or `type` must be `context_length_exceeded` or a key of `CODE_ALIASES` in `server/endpoint.mjs`. For a new value, add it to `CODE_ALIASES`, to the Too big row of `skills/delegate-local/SKILL.md` and its mirrors in `tests/fixtures/deleg/skill-renamed-*.md`, and add a captured error body to `tests/fake-endpoint.mjs` with a case in `tests/test-verify.sh` and `tests/test-batch.sh`, as the llama.cpp entry has. Then check the text `code_task_files` returns, which is what the skill matches (LM Studio wraps the engine's error in a string, `Engine protocol predict request returned 400: {...}`, and houtini prints it). From a clone of the repo:
+   The error's `code` or `type` must be `context_length_exceeded` or a key of `CODE_ALIASES` in `server/endpoint.mjs`. For a new value, add it to `CODE_ALIASES`, to the Too big row of `skills/delegate-local/SKILL.md` and its mirrors in `tests/fixtures/deleg/skill-renamed-*.md`, and to the oversized case's matcher in `tests/test-fence.sh`, and add a captured error body to `tests/fake-endpoint.mjs` with a case in `tests/test-verify.sh` and `tests/test-batch.sh`, as the llama.cpp entry has.
+
+   Then check that houtini passes the same identifier on, since the skill matches the text `code_task_files` returns. With the model loaded at 32,768 tokens, from a clone of the repo:
 
    ```bash
    d=$(mktemp -d) && seq 1 23000 > "$d/overflow.txt"
-   LOCAL_LLM_ALLOWED_DIRS="$d" node tests/mcp-call.mjs scripts/launch-server.sh code_task_files \
+   LOCAL_LLM_ALLOWED_DIRS="$d" LOCAL_LLM_MODEL="<key>" node tests/mcp-call.mjs scripts/launch-server.sh code_task_files \
      "{\"paths\":[\"$d/overflow.txt\"],\"task\":\"Classify this file.\"}" | jq -r .call.text
    ```
 
-   The text must contain a string from the Too big row. The file is about 127k characters: houtini refuses a much larger one on its prefill estimate (`estimated prefill time exceeds`) before the engine sees it, and a context large enough to hold this one needs a longer file. If you add a code, also add it to the oversized case's matcher in `tests/test-fence.sh`.
+   The text must contain the identifier from the raw error. Houtini can also refuse before the engine sees the file (`estimated prefill time exceeds`, `over the 1 MB limit`); that result is inconclusive, so use a shorter file that still overflows 32,768 tokens.
 
 7. **Measure chars per token** on the densest kind of text you will delegate (logs and numbers tokenize more densely than prose). Send a file that fits the context (under about 45k characters at 32k) and divide its length (`wc -m`) by the prompt tokens:
 
@@ -95,7 +96,7 @@ Steps 1 to 4 are enough to use a model. Steps 5 to 8 check it and record it here
      curl -s http://127.0.0.1:1234/v1/chat/completions -H 'content-type: application/json' -d @- | jq .usage.prompt_tokens
    ```
 
-   A rate below 1.6 on that text means such files near the cap can overflow. The overflow fails loudly and Claude reads the file itself, so for an occasional dense file no change is needed; for dense batch jobs, set `max_window_chars` lower in the job. `CHARS_PER_TOKEN` in `scripts/context-cap.mjs` sets the cap for every file and every batch window, so lowering it shrinks the cap for prose too, and at 32k a rate below about 1.05 puts the cap under the 30,000-character delegation floor, after which the size hint never offers delegation. Change it only when the dense text is what you delegate most, keep the resulting cap above the floor (or load a larger context), and update the numbers derived from it (`tests/test-context-cap.mjs` asserts them).
+   A rate below 1.6 on that text means such files near the cap can overflow. The overflow fails loudly and Claude reads the file itself, so for an occasional dense file no change is needed; for dense batch jobs, set `max_window_chars` lower in the job. `CHARS_PER_TOKEN` in `scripts/context-cap.mjs` sets the size hint's cap and the batch runner's default window (a job's own `max_window_chars` overrides it), so lowering it shrinks the cap for prose too, and at 32k a rate below about 1.05 puts the cap under the 30,000-character delegation floor, after which the size hint never offers delegation. Change it only when the dense text is what you delegate most, keep the resulting cap above the floor (or load a larger context), and update the numbers derived from it (`tests/test-context-cap.mjs` asserts them).
 
 8. **Run the checks, then add a column here.** From a clone of the repo, with the model loaded (export `LOCAL_LLM_MODEL=<key>` if other chat models are loaded; both commands below read it):
    - `bash tests/test-fence.sh`: its happy-path and oversized cases run against the loaded model. Both must pass, not skip; they skip only when LM Studio is unreachable. Run it with the model loaded at exactly 32,768 tokens: the oversized case sends about 130k characters and expects that context to overflow, so a larger context (or a tokenizer that fits the file) fails the case without any fault in the model. Step 6 checks the overflow at other contexts. It also accepts a generic "context length" message, so step 6 is still needed.
