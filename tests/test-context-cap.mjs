@@ -262,8 +262,9 @@ test('skill scales spot-checks to stakes while retaining verification safeguards
   assert.match(verify, /Reject an empty answer, any flag in the table, or an `Error:` result/);
   assert.match(verify, /For extraction ask for JSON and parse it; reject malformed output/);
   assert.match(verify, /No spot-check when no single fact in the answer is load-bearing/);
-  assert.match(verify, /exactly one search for the load-bearing value: the Grep tool, or, where no Grep tool is available, a single `grep` command \(no pipe, no `head`\/`sed`\/Read, no second search\); never read a successfully delegated file in full/);
-  assert.match(verify, /If the search contradicts the delegated value, use the file's value \(say so\)\..*leave that value out \(null in JSON output, keeping the schema\) and say which value was left out and why/);
+  assert.match(verify, /make one bounded search for it: the Grep tool with a small result limit \(`head_limit` of about 5\), or, where no Grep tool is available, one `grep -m 5` command \(no pipe, no second search, no Read\); never read a successfully delegated file in full/);
+  assert.match(verify, /If the search contradicts the delegated value, use the file's value\. If it is inconclusive or cannot run, keep the delegated answer and tell the user which value is unconfirmed, outside any JSON the user asked for/);
+  assert.doesNotMatch(verify, /null in JSON/);
   assert.match(verify, /Flags and partial reads: see When it fails/);
   const fails = skill.split('## When it fails\n')[1];
   assert.match(fails, /Input-specific\*\* \(too big, path not allowed, a quality flag, a partial `x\/y file\(s\) read`\): do that one job yourself/);
