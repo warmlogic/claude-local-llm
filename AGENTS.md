@@ -2,7 +2,7 @@
 
 This is the canonical contributor guide, at the repo root. `.claude/CLAUDE.md` is a symlink to this file, so Claude Code loads the same content as project memory.
 
-Claude Code plugin that runs two small MCP servers backed by a model running locally in LM Studio: houtini-lm (pinned) for text jobs on files, and local-verify (ours, node stdlib) whose `verify_claims` tool asks the model whether claims follow from a file. Text in, text out, inference over loopback only, fenced read-only file access. The main session calls the plugin's tools directly, guided by delegate-local and the explicit-only batch-local skill.
+Claude Code plugin that runs two small MCP servers backed by a local model behind an OpenAI-compatible server on loopback (LM Studio is the tested runner; `docs/models.md`, Runners, lists what is LM Studio-specific): houtini-lm (pinned) for text jobs on files, and local-verify (ours, node stdlib) whose `verify_claims` tool asks the model whether claims follow from a file. Text in, text out, inference over loopback only, fenced read-only file access. The main session calls the plugin's tools directly, guided by delegate-local and the explicit-only batch-local skill.
 
 Per-model facts (setup, thinking-off behavior, chars per token, overflow error forms, eval and delegation numbers) live only in `docs/models.md`, with its checklist for trying a new model. This guide states the rules and points there for the numbers.
 

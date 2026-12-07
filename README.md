@@ -1,6 +1,6 @@
 # local-llm
 
-Offload file-heavy, low-stakes text jobs from Claude Code to a model running locally in LM Studio. Any chat model LM Studio serves at a 32k context or more can work; the setup below uses the tested one, and [docs/models.md](docs/models.md) lists every model tried, what each measured, and how to try another.
+Offload file-heavy, low-stakes text jobs from Claude Code to a model running locally. The plugin needs an OpenAI-compatible chat server on loopback; LM Studio is the tested and recommended runner, and the only one tried ([runners](docs/models.md#runners)). Any chat model it serves at a 32k context or more can work; the setup below uses the tested one, and [docs/models.md](docs/models.md) lists every model tried, what each measured, and how to try another.
 
 Unprompted single-file delegation is off by default (`delegate_tasks` is empty). In the one real-file measurement so far, on Qwen3.6-35B-A3B Splash, delegated answers were usable 4/10 vs 8/10 when Claude read the file itself, and cost 3% more; the tested model has not had that measurement yet ([docs/models.md](docs/models.md)). Claude reads the file itself unless you explicitly ask, for example, "use the local model to classify …", or opt in to task kinds such as `classify,extract` in the plugin configuration.
 
@@ -254,7 +254,7 @@ wc -c smoke.log
 claude --plugin-dir "$HOME/github/claude-local-llm" "Use the delegate-local skill to classify $PWD/smoke.log by log type."
 ```
 
-`wc -c` should report about 35k. The shell fills in the absolute path, and the prompt names the skill, so this tests your setup rather than Claude's choice to delegate. Asking plainly ("Use the local model to classify ...") works too. If Claude Code asks whether you trust the folder, accept it (it asks the first time you start in a folder).
+`wc -c` should report about 35k. With the marketplace install, run `claude "Use the delegate-local skill to classify $PWD/smoke.log by log type."` instead, without `--plugin-dir`. The shell fills in the absolute path, and the prompt names the skill, so this tests your setup rather than Claude's choice to delegate. Asking plainly ("Use the local model to classify ...") works too. If Claude Code asks whether you trust the folder, accept it (it asks the first time you start in a folder).
 
 Success looks like this:
 
