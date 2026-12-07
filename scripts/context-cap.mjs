@@ -10,7 +10,7 @@ export const MIN_DELEGATE_CHARS = 30_000;
 export const RESERVE_TOKENS = 4096; // prompt plus answer room
 // Qwen splits each digit: gen_log measured 1.74 chars/token, LM Studio logs 2.4,
 // numeric CSV about 1.0. Pure numeric data can still overflow at 1.6; that fails
-// loudly (context_length_exceeded), and Claude reads the file itself.
+// loudly (a context-overflow error), and Claude reads the file itself.
 export const CHARS_PER_TOKEN = 1.6;
 const FALLBACK_TOKENS = 32768;
 const LOOKUP_TIMEOUT_MS = 1000;

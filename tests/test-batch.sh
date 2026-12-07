@@ -303,6 +303,11 @@ run_batch "$EP" "$TMP/out-nm" "$TMP/w.txt" "$TMP/w6.txt"
 if [ "$RC" -eq 1 ] && grep -q 'across 1 of 2 files' "$TMP/out-nm/index.md" && jq -e -s 'length == 3 and all(.[]; .type == "http_error" and .detail == "HTTP 404 no_models_loaded (load a model in LM Studio)")' "$TMP/out-nm/failures.jsonl" >/dev/null \
    && grep -q '^\*\*FAILED\*\*: no window answered (last failure: http_error HTTP 404 no_models_loaded' "$TMP/out-nm/index.md"; then ok "every window an HTTP error: FAILED header names the allowlisted code, exit 1, abort after 3"
 else bad "no-model: rc=$RC $(head -c 300 "$TMP/out-nm/failures.jsonl") $(sed -n 3p "$TMP/out-nm/index.md")"; fi
+start_fake cx batch-ctx
+run_batch "$EP" "$TMP/out-cx" "$TMP/w.txt"
+if [ "$RC" -eq 1 ] && jq -e -s 'length == 3 and all(.[]; .type == "http_error" and .detail == "HTTP 400 context_length_exceeded (lower max_window_chars)")' "$TMP/out-cx/failures.jsonl" >/dev/null; then
+  ok "llama.cpp's context overflow is the allowlisted context_length_exceeded with its hint"
+else bad "batch-ctx: rc=$RC $(head -c 300 "$TMP/out-cx/failures.jsonl")"; fi
 start_fake fl batch-flaky
 run_batch "$EP" "$TMP/out-fl" "$TMP/w6.txt"
 if [ "$RC" -eq 0 ] && grep -q '^Completed: 3 of 6 windows answered\.$' "$TMP/out-fl/index.md" && jq -e -s 'length == 3 and all(.[]; .type == "http_error")' "$TMP/out-fl/failures.jsonl" >/dev/null; then ok "alternating failures and answers do not abort; the header says 3 of 6 answered"

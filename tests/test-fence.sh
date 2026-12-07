@@ -759,7 +759,7 @@ if [ "$lm_up" = 1 ]; then
   # LM Studio is expected at a 32k context. Over it, houtini surfaces the upstream error; no summary.
   gen_text 130000 > "$TMP/root/huge.txt"
   out=$(read_files "$TMP/root" "$TMP/root/huge.txt")
-  if jq -e '.call.isError and (.call.text | test("context_length_exceeded|context length"; "i")) and (.call.text | test("Model:") | not)' >/dev/null <<<"$out"; then
+  if jq -e '.call.isError and (.call.text | test("context_length_exceeded|exceed_context_size_error|context length"; "i")) and (.call.text | test("Model:") | not)' >/dev/null <<<"$out"; then
     ok "oversized: ~130k chars exceeds the context window, error and no summary"
   else
     bad "oversized: expected a context-window error; the suite assumes the model is loaded at 32k context, so a context above ~45k tokens fails here by design ($(jq -c '.call' <<<"$out" | cut -c1-300))"

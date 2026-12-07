@@ -311,8 +311,21 @@ upstream_case() { # <label> <claim> <message-fragment>
 upstream_case "a 400 whose message echoes the prompt: status only, no file text" "[echo400] x" "endpoint error (HTTP 400)"
 upstream_case "a 500 with an error field: status and allowlisted code, not retried" "[fail] x" "endpoint error (HTTP 500, server_error)"
 upstream_case "a non-JSON 200: a fixed message, no body" "[html] x" "non-JSON response (HTTP 200)"
-upstream_case "LM Studio's real context-overflow 400: the context hint, no file text" "[ctx] x" \
+upstream_case "LM Studio's real context-overflow 400 (Splash engine): the context hint, no file text" "[ctx] x" \
   "endpoint error (HTTP 400, context_length_exceeded): the files are too large for the model's context"
+upstream_case "LM Studio's real context-overflow 400 (llama.cpp engine): the same context hint" "[ctx-llama] x" \
+  "endpoint error (HTTP 400, context_length_exceeded): the files are too large for the model's context"
+codes=$(node --input-type=module -e "
+  import { upstreamCode } from '$REPO/server/endpoint.mjs';
+  console.log([
+    { error: { code: 400, type: 'exceed_context_size_error' } },
+    { error: { code: 'exceed_context_size_error' } },
+    { error: { code: 400, type: 'some_other_error' } },
+    { error: { code: 400 } },
+  ].map((j) => upstreamCode(j)).join(','));" 2>&1)
+if [ "$codes" = "context_length_exceeded,context_length_exceeded,," ]; then
+  ok "llama.cpp's overflow type maps to context_length_exceeded, bare or as a code; other numeric-code errors stay unlisted"
+else bad "upstreamCode aliases: $codes"; fi
 out=$(call "$(claims_on "$INSIDE" '["[oddcode] x"]' 1)")
 if jq -e '.call.isError and (.call.text | endswith("endpoint error (HTTP 400)")) and (.stderr | contains("upstream HTTP 400 with unlisted error code weird_code_x"))' >/dev/null <<<"$out" \
    && ! grep -q canary <<<"$out"; then ok "an unlisted error code goes to stderr only; the reply stays the bare status"

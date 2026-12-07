@@ -20,16 +20,16 @@ Swapping the server edits this table and the `allowed-tools` line above, nothing
 | Bad-answer flags | `Quality:` line with `TRUNCATED`, `hit-max-tokens`, `PREFILL-STALL`, `reasoning-only`, `think-strip-empty`, `CONTENT-FILTERED` |
 | Bad call | `Error: paths must be a non-empty array` or `Error: all paths must be absolute` (your arguments were wrong) |
 | Path not allowed | `outside the allowed roots`; also `READ FAILED` |
-| Too big | `context_length_exceeded`, `over the 1 MB limit`, `estimated prefill time exceeds` |
+| Too big | `context_length_exceeded`, `exceed_context_size_error`, `over the 1 MB limit`, `estimated prefill time exceeds` |
 | Server or model down | tool missing from your tool list; `Error: fetch failed` (nothing listening); `endpoint error` with `No models loaded` |
 | Transient | a timeout |
-| Other failure | only after the rows above: any other `Error:` result, an `endpoint error` without `No models loaded`, or `UPSTREAM ERROR` without `context_length_exceeded` |
+| Other failure | only after the rows above: any other `Error:` result, an `endpoint error` without `No models loaded`, or `UPSTREAM ERROR` without a Too big value |
 
 ## When to delegate
 
 Delegate unprompted only for the task kinds named by the size hint (the operator opts in with `delegate_tasks`, e.g. `classify,extract`). With no hint naming kinds, delegate only when the user explicitly asks for the local model ("use the local model to …").
 
-A bounded eligible text job over one or a few files totaling about 30k characters up to the cap stated by the size hint, which follows the loaded model's context. With a size hint, use its stated size; do not run `wc -c`. Without a hint, get the size without reading the file: `wc -c <file>` (sum for several; bytes are a char proxy), and assume a cap of about 45k. Below 30k, read it yourself. The cap reserves prompt and answer room using 1.6 chars/token. Numeric data (about 1.0 chars/token) can still overflow; `context_length_exceeded` fails loudly, and you read the file yourself.
+A bounded eligible text job over one or a few files totaling about 30k characters up to the cap stated by the size hint, which follows the loaded model's context. With a size hint, use its stated size; do not run `wc -c`. Without a hint, get the size without reading the file: `wc -c <file>` (sum for several; bytes are a char proxy), and assume a cap of about 45k. Below 30k, read it yourself. The cap reserves prompt and answer room using 1.6 chars/token. Numeric data (about 1.0 chars/token) can still overflow; that fails loudly with a Too big value, and you read the file yourself.
 
 ## When not to
 
