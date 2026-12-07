@@ -33,7 +33,7 @@ Status:
 
 ## Prerequisites
 
-- An Apple Silicon Mac with enough memory for the model. The recommended model is a 20.95 GB download, and the Splash runtime asks for a Mac with an M3 or later, macOS 26.4 or later, and at least 36 GB of memory (vendor figures).
+- An Apple Silicon Mac with 64 GB of memory. The recommended model is a 36.08 GB download that occupies 33.6 GiB when loaded, and macOS by default lets the GPU use about three quarters of memory (about 48 GB on a 64 GB Mac).
 - Node.js with `npx`. The plugin starts its server with `npx`.
 - [LM Studio](https://lmstudio.ai) and its `lms` command line tool, with its server running on loopback (section 3) and a model loaded (section 2). The alternative is LM Studio's just-in-time model loading with the plugin's `model` option set: LM Studio then loads that model on the first request (see section 2).
 - A model loaded with a context of 32,768 tokens (32k), the recommended setting. The plugin's 30k-character floor first fits at 22,846 tokens: the cap is `floor((contextTokens - 4096) * 1.6)` characters, so a model loaded at 8,192 tokens caps out near 6.5k characters and nothing at or above the floor fits. When the loaded context is that small, the size hint adds a sentence to its too-big line saying to raise it, and `measure/run.sh` warns in its preflight. A model can load at a smaller default context, and a just-in-time load uses that default. Set the context length in LM Studio's load settings, or load from the command line with `lms load <model> --context-length 32768` (section 2 has the full command).
@@ -69,41 +69,36 @@ Batch uses Bash's filesystem access. Only pass intended inputs, and keep scratch
 
 ## 1. Set up LM Studio
 
-Install LM Studio (the steps below were tested with LM Studio 0.4.26), open it once, and run its bundled CLI to confirm it works. The CLI lives at `~/.lmstudio/bin/lms` and may not be on your `PATH`; every command here calls it by that path.
+Install LM Studio (the steps below were tested with LM Studio 0.4.30), open it once, and run its bundled CLI to confirm it works. The CLI lives at `~/.lmstudio/bin/lms` and may not be on your `PATH`; every command here calls it by that path.
 
 ```bash
 ~/.lmstudio/bin/lms version
 ```
 
-The model runs on LM Studio's Splash runtime. LM Studio's Settings > Runtime screen has no toggle for it here (it lists "Runtime Selections", an updates channel and extensions), so use the CLI. Check whether Splash is already installed and selected:
+The model runs on LM Studio's llama.cpp engine, which LM Studio installs and selects for GGUF models by default. Confirm it:
 
 ```bash
 ~/.lmstudio/bin/lms runtime ls
 ```
 
-You want a `splash-...` row with a check mark under `SELECTED`. If there is none, find the engine, install it, then select it:
+You want a `llama.cpp-...` row with a check mark under `SELECTED`. If none has one, select the newest installed version, copying the name from `runtime ls` (the one below is only the name at the time of writing):
 
 ```bash
-~/.lmstudio/bin/lms runtime get splash --list   # shows the engine name and whether you have it; downloads nothing
-~/.lmstudio/bin/lms runtime get splash          # downloads it, and prints the exact select line to use
-~/.lmstudio/bin/lms runtime select splash-mac-arm64-apple-metal-advsimd --latest
-~/.lmstudio/bin/lms runtime ls                  # confirm the check mark
+~/.lmstudio/bin/lms runtime select llama.cpp-mac-arm64-apple-metal-advsimd --latest
 ```
 
-Copy the `splash-...` name from `runtime ls` or `get splash --list` rather than typing the one above, which is only the name at the time of writing. `--latest` selects the newest installed version; without it, `select` can fail with "Multiple runtime extensions found" once two versions are installed (see `lms runtime select --help`).
-
-Download the model (Splash supports only specific models, and this is the one the plugin is tested with):
+Download the model, the 4-bit (Q4_K_M) GGUF build of Qwen4-35B-A3B, the one the plugin is tested with (36.08 GB):
 
 ```bash
-~/.lmstudio/bin/lms get incoai/Qwen3.6-35B-A3B-Splash
+~/.lmstudio/bin/lms get "https://huggingface.co/lmstudio-community/Qwen4-35B-A3B-GGUF@Q4_K_M" -y
 ```
 
-The model key afterwards is `qwen3.6-35b-a3b-splash`. `~/.lmstudio/bin/lms ls` lists it.
+The model key afterwards is `qwen4-35b-a3b`. `~/.lmstudio/bin/lms ls` lists it. Why this build: the 6-bit Q6_K is 51 GB, over the GPU limit of a 64 GB Mac, and LM Studio's MLX 4-bit build ignored the plugin's thinking-off setting and generated more slowly (57 against 66 tokens per second).
 
 ## 2. Load the model at 32k context and keep it loaded
 
 ```bash
-~/.lmstudio/bin/lms load qwen3.6-35b-a3b-splash --context-length 32768 --yes
+~/.lmstudio/bin/lms load qwen4-35b-a3b --context-length 32768 --yes
 ```
 
 Do not pass `--ttl`: without it, LM Studio never unloads the model for being idle. Confirm the load:
@@ -112,9 +107,9 @@ Do not pass `--ttl`: without it, LM Studio never unloads the model for being idl
 ~/.lmstudio/bin/lms ps
 ```
 
-The `CONTEXT` column should read `32768`.
+The `CONTEXT` column should read `32768`. Loading a model does not start LM Studio's server; section 3 does.
 
-The model must hold the whole file, instructions and answer. The size hint reads the loaded context from LM Studio and estimates the input cap as `floor((contextTokens - 4096) * 1.6)`: 45,875 characters at 32k tokens, or 98,304 at 64k. The cap is clamped to 1,000,000 characters, matching the file limit. It reserves prompt and answer room using 1.6 chars/token; measured rates are 1.74 for the log fixture and 2.4 for LM Studio logs. Pure numeric data (about 1.0) can still overflow: the context-overflow error fails loudly, and Claude reads the file itself. With several loaded chat models, it uses the smallest context, or the loaded model selected by the plugin's `model` option. Unavailable or invalid metadata falls back to an assumed 32768 tokens (about 45k chars), with a reason in the hint. Other loaded contexts work too; the cap follows them.
+The model must hold the whole file, instructions and answer. The size hint reads the loaded context from LM Studio and estimates the input cap as `floor((contextTokens - 4096) * 1.6)`: 45,875 characters at 32k tokens, or 98,304 at 64k. The cap is clamped to 1,000,000 characters, matching the file limit. It reserves prompt and answer room using 1.6 chars/token; measured rates on Qwen3.6 are 1.74 for the log fixture and 2.4 for LM Studio logs, and prose on Qwen4 is about 4. Pure numeric data (about 1.0) can still overflow: the context-overflow error fails loudly, and Claude reads the file itself. With several loaded chat models, it uses the smallest context, or the loaded model selected by the plugin's `model` option. Unavailable or invalid metadata falls back to an assumed 32768 tokens (about 45k chars), with a reason in the hint. Other loaded contexts work too; the cap follows them.
 
 Optional hardening, only if you set the plugin's `model` option: just-in-time (JIT) model loading matters only when a request names a model, and the plugin's server (houtini) names one only when `model` is set. With JIT on, naming a model that is not loaded makes LM Studio load it with its default (smaller) context. With JIT off, that request fails with `Invalid model identifier ... just-in-time (JIT) model loading is disabled` instead. With `model` empty (the default) the server uses whichever model is loaded, JIT never applies, and nothing loaded gives `No models loaded` either way. To turn JIT off, use the app's "Just-in-Time Model Loading" switch in the Developer tab's server options, then restart the server. The setting is stored as `justInTimeModelLoading` in `~/.lmstudio/.internal/http-server-config.json`; `lms` has no flag for it.
 
@@ -237,7 +232,7 @@ The plugin ships what it needs, so you do not add an allow rule.
 
 - **The local model's inference never leaves your machine.** The model runs in LM Studio on loopback, and the launcher refuses any `endpoint_url` that is not `127.0.0.1`, `localhost`, or `[::1]`, so the file is never sent to a remote model server.
 - **Some text still reaches Claude.** The model's answer does, and an extraction answer can quote the file verbatim. When Claude spot-checks a fact it runs a narrow Grep for a specific pattern, which returns a few matching lines. `allowed_dirs` limits only the local model. When the local model cannot do a job (LM Studio down, a path outside `allowed_dirs`, a file too large, a bad answer), Claude reads the file itself with its own tools and permissions, wherever Claude Code is allowed to read. Do not ask for jobs on files you would not show Claude. To keep a folder from Claude entirely, leave it out of `allowed_dirs` and add `Read(...)` deny rules for it; the deny rules cover Claude's own tools, `allowed_dirs` covers the local model's. To switch the plugin's tools off, deny them by name: see [Choose the folders](#choose-the-folders-the-local-model-may-read).
-- **One outbound call carries the model id.** At startup, and every 7 days per model, houtini-lm (the MCP server the plugin pins) asks `huggingface.co` for the loaded model's metadata, which sends the model id (for example `incoai/Qwen3.6-35B-A3B-Splash`), never file text. Houtini 3.3.4 has no setting to turn this off. So the claim is "the file is never sent to a remote model server", not "nothing leaves the machine". Houtini also keeps a cache at `~/.houtini-lm/model-cache.db`.
+- **One outbound call carries the model id.** At startup, and every 7 days per model, houtini-lm (the MCP server the plugin pins) asks `huggingface.co` for the loaded model's metadata, which sends the model id with its publisher (for example `lmstudio-community/qwen4-35b-a3b`), never file text. Houtini 3.3.4 has no setting to turn this off. So the claim is "the file is never sent to a remote model server", not "nothing leaves the machine". Houtini also keeps a cache at `~/.houtini-lm/model-cache.db`.
 - **The version pin covers houtini-lm's own code, not its dependencies.** `@modelcontextprotocol/sdk` is a version range resolved at the first `npx` launch (houtini-lm ships no shrinkwrap), and the npx cache keeps that resolution until it is cleared. This residual exposure is accepted. When bumping the pin, maintainers re-check its dependency ranges with `npm view @houtini/lm@<pin> dependencies`.
 - **The API key is a dummy.** LM Studio needs no key. The launcher sets `HOUTINI_LM_API_KEY=not-needed` because otherwise houtini falls back to `OPENROUTER_API_KEY` from your environment and would use it as the credential. The launcher also clears the other environment variables houtini reads, so nothing ambient changes its routing.
 - **The local model's reads are fenced to `allowed_dirs` and read-only.** Every path is resolved through symlinks before it is compared with the roots, so these are refused: a path outside the roots (`outside the allowed roots`), a symlink that points out of a root, a sibling folder that shares a prefix (`repo-evil` next to `repo`), and any file over 1 MB. The launcher also refuses to start with no usable root, with `/` as a root, or with a relative path, because houtini reads any absolute path when its roots are unset.
@@ -260,7 +255,7 @@ claude --plugin-dir "$HOME/github/claude-local-llm" "Use the delegate-local skil
 Success looks like this:
 
 - Claude loads the `delegate-local` skill and calls `code_task_files` without a permission prompt. To see the tool result, open the transcript view (`ctrl+o`).
-- The result contains a footer such as `Model: qwen3.6-35b-a3b-splash | 13226→130 tokens | TTFT: 4355ms, 148.7 tok/s, 5.2s | unknown · 1 file(s) read`.
+- The result contains a footer such as `Model: qwen4-35b-a3b | 9071→552 tokens | TTFT: 8530ms, 66.0 tok/s, 16.9s | unknown · 1 file(s) read`.
 - Claude's reply says the local model produced the classification.
 
 Optional: after opting in with `delegate_tasks=classify,extract`, to see whether Claude delegates unprompted, repeat with "Classify $PWD/smoke.log by log type." That depends on the model's judgment, so it is probabilistic; a miss is not a setup failure. Clean up when you are done: `rm -r "$HOME/github/local-llm-smoke"`.

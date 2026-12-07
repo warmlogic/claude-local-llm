@@ -2,6 +2,8 @@
 
 Single-file delegation through the MCP tool saves about 50% of Claude cost on files near 50k characters and costs the same or more on files of 20k to 25k characters; below 20k is unmeasured. The break-even sits between 25k and 50k. The cause is fixed orchestration overhead: about 6 Claude turns (skill load, size check, ToolSearch, the call, a spot check) against 1 to 2 for a direct read. Wall time is 2 to 5 times higher; the local model itself takes about 4 s (median).
 
+The local model in every measurement here was Qwen3.6-35B-A3B Splash (4-bit, 32k context); the current Qwen4-35B-A3B has not been measured with `measure/run.sh`.
+
 ## A. Paired runs on the frozen real corpus
 
 Ten files of 20k to 36k characters (classification, summary and extraction jobs), Sonnet as the main model, plugin off against plugin on. Plugin-on figures are the mean over runs that called the tool (25 of 27 runs delegated, after the size-hint fix; the transcript job f10 comes from the earlier run, one delegated run). Plugin-off is one run per file. Each cell is off / on.
