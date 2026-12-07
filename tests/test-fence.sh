@@ -780,17 +780,6 @@ if jq -n --arg t "$PREFILL_REFUSAL" '{call: {isError: true, text: $t}}' | oversi
   bad "oversized matcher: accepts houtini's prefill refusal, which never reaches the engine"
 else ok "oversized matcher: rejects houtini's prefill refusal, which never reaches the engine"; fi
 
-# The oversized call runs with its own HOME so houtini's prefill timing history (~/.houtini-lm/model-cache.db,
-# read through os.homedir(); houtini 3.3.4 has no variable for it) cannot make it refuse before the engine
-# is reached. npm keeps the real cache, so the pinned package still launches offline.
-read_files_fresh_home() { # <allowed-dirs> <path> -> as read_files, with an empty houtini home
-  local real_home="$HOME" fresh="$TMP/houtini-home"
-  mkdir -p "$fresh"
-  HOME="$fresh" npm_config_cache="${npm_config_cache:-$real_home/.npm}" read_files "$@"
-}
-out=$(read_files_fresh_home "$TMP/root" "$TMP/root/twenty-k.txt")
-if [ -s "$TMP/houtini-home/.houtini-lm/model-cache.db" ] && jq -e '.init' >/dev/null <<<"$out"; then ok "oversized: the isolated call keeps houtini's timing history in its own HOME"
-else bad "oversized: the isolated call did not start houtini under its own HOME ($(cut -c1-300 <<<"$out"))"; fi
 if [ "$lm_up" = 1 ]; then
   out=$(read_files "$TMP/root" "$TMP/root/twenty-k.txt")
   if jq -e '(.call != null and .call.isError == false) and (.call.text | test("1 file\\(s\\) read")) and (.call.text | test("Model:"))' >/dev/null <<<"$out"; then
@@ -803,11 +792,11 @@ if [ "$lm_up" = 1 ]; then
   # Digit-dense text: about 61k characters tokenize near one per character, well over a 32k context, while
   # houtini's prefill estimate (4 chars/token) stays near 15k tokens, far from its refusal threshold.
   seq 1 12000 > "$TMP/root/huge.txt"
-  out=$(read_files_fresh_home "$TMP/root" "$TMP/root/huge.txt")
+  out=$(read_files "$TMP/root" "$TMP/root/huge.txt")
   if oversized_ok <<<"$out"; then
     ok "oversized: ~61k digit-dense chars exceed the context window, error and no summary"
   elif jq -e '.call.text // "" | contains("estimated prefill time exceeds")' >/dev/null <<<"$out"; then
-    bad "oversized: houtini refused on its prefill estimate before sending, so the engine's context overflow was not exercised ($(jq -c '.call' <<<"$out" | cut -c1-300))"
+    bad "oversized: houtini refused on its prefill estimate before sending, so the engine's context overflow was not exercised. Its cached timings in ~/.houtini-lm judge prefill too slow; the digit-dense fixture normally keeps the estimate low. Rerun after a few normal calls, or remove ~/.houtini-lm/model-cache.db ($(jq -c '.call' <<<"$out" | cut -c1-300))"
   else
     bad "oversized: expected an engine context-window error; check that the model is loaded at 32768 tokens ($(jq -c '.call' <<<"$out" | cut -c1-300))"
   fi
