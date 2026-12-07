@@ -247,14 +247,19 @@ mkdir -p "$TMP/stubbin"
 printf '#!/bin/sh\nenv > "%s"\nexit 0\n' "$TMP/stub-env" > "$TMP/stubbin/npx"; chmod +x "$TMP/stubbin/npx"
 ambient=(); for n in $unset_names; do ambient+=("$n=ambient-$n"); done
 stub_err=$(env "${ambient[@]}" LOCAL_LLM_ENDPOINT_URL=http://127.0.0.1:1234 LOCAL_LLM_MODEL= PATH="$TMP/stubbin:$PATH" LOCAL_LLM_ALLOWED_DIRS="$A" "$LAUNCHER" 2>&1 >/dev/null); stub_rc=$?
-leaked=""; for n in $unset_names; do grep -q "^$n=" "$TMP/stub-env" 2>/dev/null && leaked="$leaked $n"; done
+leaked=""  # an ambient value got through, or a scrubbed name is set that the launcher does not export
+for n in $unset_names; do
+  if grep -qxF "$n=ambient-$n" "$TMP/stub-env" 2>/dev/null; then leaked="$leaked $n"
+  elif grep -q "^$n=" "$TMP/stub-env" 2>/dev/null && [[ " $exported_names " != *" $n "* ]]; then leaked="$leaked $n"; fi
+done
 want_roots=$(cd -P "$A" && pwd -P)
 if [ -s "$TMP/stub-env" ] && [ "$(wc -w <<<"$unset_names")" -ge 15 ] && [ -z "$leaked" ] \
    && grep -qxF "HOUTINI_LM_FILE_ROOTS=$want_roots" "$TMP/stub-env" \
    && grep -qxF "HOUTINI_LM_ENDPOINT_URL=http://127.0.0.1:1234" "$TMP/stub-env" \
    && grep -qxF "HOUTINI_LM_API_KEY=not-needed" "$TMP/stub-env" \
-   && grep -qxF "HOUTINI_LM_MAX_FILE_MB=1" "$TMP/stub-env"; then
-  ok "houtini's environment: ${#ambient[@]} ambient variables dropped, launcher values set"
+   && grep -qxF "HOUTINI_LM_MAX_FILE_MB=1" "$TMP/stub-env" \
+   && grep -qxF "HOUTINI_LM_THINKING=off" "$TMP/stub-env"; then
+  ok "houtini's environment: ${#ambient[@]} ambient variables dropped, launcher values set (thinking off)"
 else bad "houtini's environment (rc=$stub_rc, leaked:$leaked; unset list: $(wc -w <<<"$unset_names") names; stderr: $stub_err)"; fi
 
 # A trailing slash on endpoint_url is accepted but removed: houtini 3.3.4 appends /v1/... without stripping it.
